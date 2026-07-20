@@ -57,8 +57,11 @@ working branch will be `phase/p0-skeleton`.
   `apps/agent` (Hono + framework-agnostic core), `apps/web` (Next.js),
   `packages/shared` (Zod contract).
 - Local infra via `docker compose up -d` — Postgres from P2, Redis from P4.
-- Env in `.env` (copy `.env.example`), validated at startup by config, fails
-  fast. Never commit `.env`.
+- Env: one `.env` in the repo **root** (copy `.env.example`), validated at
+  startup by config, fails fast. Never commit `.env`. The agent reads the root
+  `.env` via `--env-file=../../.env` in its scripts — Bun otherwise loads `.env`
+  from a workspace script's own cwd, not the repo root. No per-app `.env`, no
+  symlink.
 
 ## Conventions you must know
 

@@ -10,9 +10,25 @@ model can modify state — is what drives the whole architecture: typed and
 risk-graded write tools, human-in-the-loop confirmation for irreversible
 actions, audit logging, idempotency, and eventually durable, resumable runs.
 
-**Status: design.** The full rationale and the phased build plan (P0 → P7) live
-in [`docs/ADR-001-travel-agent.md`](docs/ADR-001-travel-agent.md). Read it before
+**Status: P0 (walking skeleton).** A message typed in the Next UI streams back,
+token by token, from a separate Hono agent service. No tools, no database, no
+auth yet. The full rationale and the phased build plan (P0 → P7) live in
+[`docs/ADR-001-travel-agent.md`](docs/ADR-001-travel-agent.md). Read it before
 any code.
+
+## Run it
+
+Requires [Bun](https://bun.sh) ≥ 1.1 and an OpenAI API key.
+
+```bash
+bun install
+cp .env.example .env        # fill in OPENAI_API_KEY
+bun run dev:agent           # the agent service on :8787
+bun run dev:web             # the Next UI on :3000, in another terminal
+```
+
+Open http://localhost:3000 and ask about a trip. Agent logs are structured JSON
+on stderr; `LOG_LEVEL=silent` quiets them.
 
 ## The arc
 
