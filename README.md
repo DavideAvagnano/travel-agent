@@ -1,0 +1,43 @@
+# travel-agent
+
+An AI travel concierge that plans trips and books them — built from a
+deliberately simple start toward an enterprise-grade system, adding each
+professional tool only when a real need forces it.
+
+Unlike a read-only assistant, this agent **takes actions**: it assembles
+itineraries, and it books and cancels reservations. That single fact — the
+model can modify state — is what drives the whole architecture: typed and
+risk-graded write tools, human-in-the-loop confirmation for irreversible
+actions, audit logging, idempotency, and eventually durable, resumable runs.
+
+**Status: design.** The full rationale and the phased build plan (P0 → P7) live
+in [`docs/ADR-001-travel-agent.md`](docs/ADR-001-travel-agent.md). Read it before
+any code.
+
+## The arc
+
+```
+P0  HTTP + streaming        skeleton: a turn streams from a separate agent service
+P1  Agent loop + tools      hand-rolled tool-calling; search flights/hotels, plan
+P2  Persistence             Postgres; tenant column from day one
+P3  Auth + write safety     confirmation, audit, idempotency for real mutations
+P4  Durable background jobs  long runs off the request thread, resumable
+P5  Observability + evals    tracing + quality gates in CI
+P6  RAG                      guides & policies, answered with citations
+P7  Framework + multi-agent  adopt LangGraph when the hand-rolled loop earns it
+```
+
+Each phase is justified by a need the previous one created. Phases 4–7 are "when
+needed," not an upfront commitment.
+
+## Layout
+
+```
+apps/agent/     the brain: Hono shell + framework-agnostic core
+apps/web/       Next.js: presentation + BFF only
+packages/shared Zod schemas = the client↔server contract
+```
+
+## License
+
+MIT

@@ -1,0 +1,25 @@
+# Dependencies
+node_modules/
+
+# Env / secrets
+.env
+.env.local
+.env.*.local
+
+# Build output
+dist/
+.next/
+out/
+
+# Bun
+bun.lockb
+
+# Private local context for AI agents (never commit)
+CLAUDE.local.md
+
+# OS / editor
+.DS_Store
+*.log
+
+# Private material (never commit)
+private/
