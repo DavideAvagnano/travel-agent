@@ -2,6 +2,9 @@
 
 import { useState } from "react";
 import type { Message } from "@travel-agent/shared";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+import { Send } from "lucide-react";
 
 const AGENT_URL = process.env.NEXT_PUBLIC_AGENT_URL ?? "http://localhost:8787";
 
@@ -11,8 +14,7 @@ export default function Page() {
   const [busy, setBusy] = useState(false);
 
   // Append text to the last message when it is the assistant's (the one we are
-  // streaming into). Kept as a helper so both the token loop and the error
-  // path reuse it.
+  // streaming into). Reused by the token loop and the error path.
   function appendToAssistant(text: string) {
     setMessages((prev) => {
       const copy = prev.slice();
@@ -60,45 +62,26 @@ export default function Page() {
   }
 
   return (
-    <main
-      style={{
-        maxWidth: 720,
-        margin: "0 auto",
-        padding: "2rem 1rem",
-        display: "flex",
-        flexDirection: "column",
-        gap: "1rem",
-        minHeight: "100dvh",
-      }}
-    >
-      <h1 style={{ fontSize: "1.1rem", opacity: 0.8, margin: 0 }}>
+    <main className="mx-auto flex min-h-dvh max-w-2xl flex-col gap-4 p-4 sm:p-6">
+      <h1 className="text-sm font-medium text-muted-foreground">
         travel-agent · concierge
       </h1>
 
-      <div
-        style={{
-          flex: 1,
-          display: "flex",
-          flexDirection: "column",
-          gap: "0.75rem",
-        }}
-      >
+      <div className="flex flex-1 flex-col gap-3">
         {messages.length === 0 && (
-          <p style={{ opacity: 0.5 }}>
+          <p className="text-muted-foreground">
             Ask me anything about a trip. (I can only chat for now.)
           </p>
         )}
         {messages.map((m, i) => (
           <div
             key={i}
-            style={{
-              alignSelf: m.role === "user" ? "flex-end" : "flex-start",
-              maxWidth: "85%",
-              padding: "0.6rem 0.85rem",
-              borderRadius: 12,
-              whiteSpace: "pre-wrap",
-              background: m.role === "user" ? "#2563eb" : "#1b1d24",
-            }}
+            className={cn(
+              "max-w-[85%] rounded-xl px-3.5 py-2.5 text-sm whitespace-pre-wrap",
+              m.role === "user"
+                ? "self-end bg-primary text-primary-foreground"
+                : "self-start bg-muted text-foreground",
+            )}
           >
             {m.content || (m.role === "assistant" && busy ? "…" : "")}
           </div>
@@ -110,35 +93,18 @@ export default function Page() {
           e.preventDefault();
           void send();
         }}
-        style={{ display: "flex", gap: "0.5rem" }}
+        className="flex gap-2"
       >
         <input
           value={input}
           onChange={(e) => setInput(e.target.value)}
           placeholder="Plan me 3 days in Rome…"
-          style={{
-            flex: 1,
-            padding: "0.7rem 0.9rem",
-            borderRadius: 10,
-            border: "1px solid #2a2c34",
-            background: "#111318",
-            color: "inherit",
-          }}
+          className="border-input bg-background focus-visible:ring-ring flex-1 rounded-lg border px-3.5 py-2.5 text-sm outline-none focus-visible:ring-2"
         />
-        <button
-          type="submit"
-          disabled={busy}
-          style={{
-            padding: "0.7rem 1.1rem",
-            borderRadius: 10,
-            border: "none",
-            background: busy ? "#374151" : "#2563eb",
-            color: "white",
-            cursor: busy ? "default" : "pointer",
-          }}
-        >
+        <Button type="submit" disabled={busy}>
+          <Send className="size-4" />
           Send
-        </button>
+        </Button>
       </form>
     </main>
   );
