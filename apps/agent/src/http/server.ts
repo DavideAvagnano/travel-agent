@@ -6,7 +6,8 @@ import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { stream as honoStream } from "hono/streaming";
 import { ChatRequestSchema } from "@travel-agent/shared";
-import { chat } from "../core/chat.ts";
+import { runAgent } from "../core/agent.ts";
+import { DEFAULT_CONTEXT } from "../core/context.ts";
 import { config } from "../config.ts";
 import { log, errorMessage } from "../logger.ts";
 
@@ -32,13 +33,17 @@ export function createServer() {
     log("info", "chat.start", { messages: parsed.data.messages.length });
     const started = performance.now();
 
-    // A plain text stream: the simplest thing that meets P0. Reading it on the
-    // client is a dozen lines. The AI SDK's richer message protocol arrives at
-    // P1, when messages carry tool calls worth a structured wire format.
+    // Still a plain text stream (unchanged from P0): the acceptance bar for
+    // P1 is tool calls visible in the logs, not in the client. Surfacing tool
+    // calls to the browser as structured parts is a UI concern for whenever
+    // the client actually needs to render them — not yet.
     return honoStream(c, async (s) => {
       let chars = 0;
       try {
-        for await (const chunk of chat(parsed.data.messages)) {
+        for await (const chunk of runAgent(
+          parsed.data.messages,
+          DEFAULT_CONTEXT,
+        )) {
           chars += chunk.length;
           await s.write(chunk);
         }

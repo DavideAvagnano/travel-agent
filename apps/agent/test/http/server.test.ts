@@ -1,11 +1,11 @@
 // The HTTP shell, tested through Hono's app.request — no server, no port, and
-// no LLM call: every case here is rejected or answered before core.chat runs,
-// so nothing reaches the provider. (config.ts still validates env at import,
-// so `bun test` needs OPENAI_API_KEY set — the root .env locally, a placeholder
+// no LLM call: every case here is rejected before core/agent.ts runs, so
+// nothing reaches the provider. (config.ts still validates env at import, so
+// `bun test` needs OPENAI_API_KEY set — the root .env locally, a placeholder
 // in CI.)
 
 import { test, expect } from "bun:test";
-import { createServer } from "./server.ts";
+import { createServer } from "../../src/http/server.ts";
 
 const app = createServer();
 

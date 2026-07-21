@@ -39,8 +39,8 @@ whole point.
   without having run it; show the command and its output.
 - **Format before committing** (`bun run format`, from P0).
 - **Never commit before the owner has reviewed.** Do the work, show it — the
-  command output and the diff — and stop. The human looks at the work first;
-  commit and merge only on explicit approval.
+  command output and the diff — and stop; do not add the files to the staged changes area.
+  The human looks at the work first; commit and merge only on explicit approval.
 - **Commits**: no `Co-Authored-By` trailer. Author is the repo owner.
 
 ## Current status

@@ -1,0 +1,24 @@
+// D7: a tool is a named function with a validated-args schema and a declared
+// kind/risk. This is our own shape, independent of the AI SDK's tool format —
+// the loop (core/agent.ts) translates it into what the LLM boundary needs. The
+// risk grade does nothing at P1 (everything is "safe"); it exists now so P3
+// can add a pause-for-confirmation check without changing every tool.
+
+import type { z } from "zod";
+import type { AgentContext } from "../context.ts";
+
+export type ToolResult = Record<string, unknown>;
+
+export type Tool<Args = unknown> = {
+  name: string;
+  description: string;
+  args: z.ZodType<Args>;
+  kind: "read" | "write";
+  risk: "safe" | "confirm";
+  run: (args: Args, ctx: AgentContext) => Promise<ToolResult>;
+};
+
+// A registry holds tools with different `Args` types side by side; `any`
+// is the deliberate escape from that mismatch, not an oversight — each tool
+// still validates its own args against its own schema before `run` executes.
+export type AnyTool = Tool<any>;
