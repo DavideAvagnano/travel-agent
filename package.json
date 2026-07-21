@@ -1,0 +1,33 @@
+{
+  "name": "travel-agent",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "An AI travel concierge that plans trips and books them — a TypeScript monorepo built to grow from a walking skeleton toward an enterprise-grade agent system.",
+  "license": "MIT",
+  "author": "Davide Avagnano",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/DavideAvagnano/travel-agent"
+  },
+  "engines": {
+    "bun": ">=1.1.0"
+  },
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "typecheck": "bun run --filter '*' typecheck",
+    "test": "bun test",
+    "build": "bun run --filter web build",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "dev:agent": "bun run --filter agent dev",
+    "dev:web": "bun run --filter web dev"
+  },
+  "devDependencies": {
+    "prettier": "^3.4.2",
+    "typescript": "^5.7.3"
+  }
+}

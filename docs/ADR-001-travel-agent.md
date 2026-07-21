@@ -1,10 +1,19 @@
 # ADR-001 — A travel-planning agent, built to grow into an enterprise system
 
-Status: accepted · Supersedes: none · Date: 2026-07-20
+Status: accepted · Supersedes: none · Date: 2026-07-20 · Revised: 2026-07-21
 
 This document records every design decision and the phased build plan. It is the
-single source of truth for _what to build and why_. A companion `CLAUDE.md` (to
-be written) will cover _how to work_.
+single source of truth for _what to build and why_. The companion
+[`CLAUDE.md`](../CLAUDE.md) covers _how to work_.
+
+**Revision 2026-07-21 — topology.** The first draft treated `apps/agent` as the
+whole backend and the sole owner of the database. That conflated two different
+things: the _agent_ (the LLM loop and its tools) and _plain application data
+work_ (CRUD/queries the UI needs, no model involved). This revision separates
+them: the agent is only the agent, and data + business logic live in shared,
+server-only packages (`packages/db`, `packages/core`) any server may consume —
+including Next's own server. The invariant that never moved: the browser never
+touches the database. Affected: P-2, P-3, D1, D4, D9, and D14 (new).
 
 ---
 
@@ -48,15 +57,20 @@ regardless of how convenient it is.
 - **P-1 · Progressive complexity.** Start with a walking skeleton. Each phase
   adds exactly one capability, justified by a trigger the previous phase
   produced. No phase is built "to be ready for" a later one.
-- **P-2 · The agent core is framework-agnostic.** The agent loop, the tools, and
-  the guardrails are pure TypeScript that does not import Hono, Next, or (later)
-  LangGraph. The web framework and, eventually, the orchestration framework are
-  thin shells at the edge. This is what makes every one of those choices
-  cheap to reverse.
-- **P-3 · The database has one owner: the server.** The browser never holds a
-  connection string and never speaks SQL. All data access funnels through the
-  agent service, which is the only place credentials and guardrails live.
-  The client shares the _contract_ (Zod schemas), never the database.
+- **P-2 · Business logic is framework-agnostic; services are thin shells.** The
+  agent loop, the tools, the guardrails, and (from P2) the domain use-cases are
+  pure TypeScript that imports no Hono, Next, or (later) LangGraph — it lives in
+  packages (`core`, `db`) any server can consume. The web framework, the agent's
+  HTTP layer, and eventually the orchestration framework are thin shells at the
+  edge. This keeps those choices cheap to reverse, and lets one implementation of
+  a rule serve the agent, Next's server, and a future API or mobile client — never
+  duplicated, never diverging.
+- **P-3 · The database is server-side, never the browser.** The browser never
+  holds a connection string and never speaks SQL. All DB access goes through the
+  shared `packages/db` layer, imported only by server-side code — the agent,
+  Next's server, any future API — never by client code. The client shares the
+  _contract_ (Zod schemas), never the database. This is the invariant; _which_
+  server process connects is not (see D1, D4).
 - **P-4 · Security is layered, and no layer is the prompt.** Access control is
   enforced in the data layer (row scoping, GRANTs, typed mutations), not by
   asking the model to behave. A prompt is a request, not a boundary.
@@ -83,11 +97,13 @@ Bun for the whole workspace. A single git repository with Bun workspaces:
 
 ```
 travel-agent/
-├── apps/
-│   ├── agent/          # the brain: Hono shell + framework-agnostic core
-│   └── web/            # Next.js: presentation + BFF only
+├── apps/                          # thin shells over the packages
+│   ├── agent/          # the agent service (Hono): LLM loop, tools, streaming
+│   └── web/            # Next.js: presentation + its own server for data work
 ├── packages/
-│   └── shared/         # Zod schemas = the client↔server contract
+│   ├── shared/         # Zod schemas = the agent HTTP contract
+│   ├── db/             # Drizzle schema + typed queries — server-only (from P2)
+│   └── core/           # framework-agnostic domain use-cases (from P2)
 ├── docker-compose.yml  # Postgres, Redis (from the phases that need them)
 └── docs/
 ```
@@ -102,6 +118,15 @@ Split into separate repositories only if separate teams ever own the two apps.
 processes with independent lifecycles. The agent must be able to run long tasks,
 scale, and restart without the web app. Coupling them is the mistake this layout
 exists to prevent (see D4).
+
+**Apps are shells; packages hold the logic.** `packages/db` and `packages/core`
+are the server-side libraries every app composes — the agent's tools, Next's
+server, and a future `apps/api` all call the same code. `db` is the only place
+with credentials and SQL (P-3); `core` holds the domain use-cases (D14). Both are
+created at P2, when they first hold real logic — before that they would be empty
+ceremony (P-1). Turborepo joins at P2 as well, when `db` gains a real build step
+(migration generation) and a cross-package task graph make its caching worth it;
+until then Bun's `--filter` is enough.
 
 ### D2 — Language: TypeScript everywhere
 
@@ -129,10 +154,13 @@ streaming model output is the service's whole job. Per P-2, the agent _core_
 translate HTTP to core calls. Replacing it (e.g. with Fastify for its mature
 plugin ecosystem) is an afternoon.
 
-**`apps/web` uses Next.js**, for its BFF/SSR capabilities and portfolio value.
-This carries a **standing constraint**: no agent logic in Next route handlers.
-Next is presentation and a thin backend-for-frontend; the agent lives in
-`apps/agent`. Violating this re-creates the coupling D1 exists to prevent.
+**`apps/web` uses Next.js**, for its server side (route handlers, server actions,
+RSC) and portfolio value. The **standing constraint is precise**: no _agent_
+logic in Next — it must not reimplement the loop, the tools, or the prompts; for
+those it calls `apps/agent` over HTTP. But Next's server _may_ do plain data and
+business operations directly, through `packages/core` and `packages/db` — never
+inline, so the same logic is reused by the agent and any future client. The rule
+forbids duplicating the agent, not giving Next a server.
 
 ### D5 — The client↔server contract: shared Zod schemas + the AI SDK stream
 
@@ -211,17 +239,21 @@ everything in the prior project no longer applies. The replacement, layered:
 - **A write role scoped to the app's own tables**, through the repository layer.
   The model never emits an `INSERT`/`UPDATE`/`DELETE`.
 
-### D9 — Data model: server-owned Postgres, tenant from day one
+### D9 — Data: one Postgres, in `packages/db`, shared by every server
 
 Postgres, accessed with Drizzle (TS-first, lightweight — the same "no magic"
-stance as speaking to Elasticsearch over `fetch` in the prior project). Owned
-exclusively by `apps/agent` (P-3). One logical database with schemas separating
-app concerns (sessions, conversations, audit) from domain data (itineraries,
-bookings); split into separate databases only at a real scaling or security
-boundary.
+stance as speaking to Elasticsearch over `fetch` in the prior project). It lives
+in `packages/db`: the single source of truth for schema and typed queries, and
+the only place with credentials and SQL. Every server-side consumer imports it —
+the agent's tools, Next's server, a future `apps/api`; the browser never does
+(P-3). Not owned by any one app.
 
-Every domain row carries `tenant_id` from the first migration (P-6). A single
-hardcoded tenant until D10 activates auth.
+One logical database, with schemas separating app concerns (sessions,
+conversations, audit) from domain data (itineraries, bookings); split into
+separate databases only at a real scaling or security boundary — not
+anticipated, one database is right for this scale. Every domain row carries
+`tenant_id` from the first migration (P-6); one hardcoded tenant until D10
+activates auth. `packages/db` is created at P2, when persistence lands.
 
 ### D10 — Identity and permissions: real field, late population
 
@@ -254,6 +286,27 @@ LangSmith) is adopted at P5, when a multi-step run has enough nested calls that
 reading logs is no longer enough. The logs are free; the platform waits for the
 need.
 
+### D14 — Business logic in packages; apps are thin shells; the multi-client path
+
+Domain use-cases — `createBooking`, `cancelBooking`, `listItineraries` — live in
+`packages/core`, composed over `packages/db`. Every consumer is a thin shell that
+calls core: the agent's write tools, Next's server actions, and — when a second
+network client (mobile, desktop) appears — a dedicated `apps/api` (a Hono shell
+over core, exactly as `apps/agent` is a shell over its own).
+
+This is why a booking cannot be implemented one way by the agent and another by
+the web: there is one implementation. It is the same single-source discipline the
+prior project used for metric definitions, where two implementations of one
+formula silently disagreed (37.25% vs 61.29%); here that class of bug has no room
+to occur.
+
+`core` and `db` are created at P2/P3, when they first hold real logic — before
+that they would be empty ceremony (P-1). `apps/api` is deferred until a non-web
+client needs the API over the network; cheap then, because the logic is already
+in core. The distinction that makes this work: **`core` gives logic reuse, not a
+network API** — server actions cannot be called by a mobile app, so `apps/api`
+(not Next) is the eventual multi-client seam.
+
 ---
 
 ## 4. The build plan
@@ -267,7 +320,7 @@ not a commitment to build them all immediately.
 | ------ | ---------------------------------- | ------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
 | **P0** | Walking skeleton: HTTP + streaming | you type in the Next UI and tokens stream back from the separate Hono agent service                     | answers need real capabilities                        |
 | **P1** | The agent loop + first tools       | "plan 3 days in Rome under €600" makes the agent call search tools in sequence and assemble a result    | results must survive a refresh                        |
-| **P2** | Persistence + data model           | build an itinerary, restart the server, it is still there; a multi-turn conversation persists           | more than one user ⇒ isolation                        |
+| **P2** | Persistence + shared packages      | build an itinerary, restart the server, it is still there; a multi-turn conversation persists           | more than one user ⇒ isolation                        |
 | **P3** | Auth + tenancy + write safety      | user A cannot see B's data; "book it" pauses for confirmation and charges once even if retried; audited | some runs outlast an HTTP request                     |
 | **P4** | Durable background jobs            | start a "plan + book a week" run, close the browser, reopen, see progress; a confirmation resumes later | you are debugging nested calls blind; answers regress |
 | **P5** | Observability + evals in CI        | a full trace of a multi-step run is inspectable; evals run in CI and fail on a regression               | questions need answering over unstructured guides     |
@@ -295,10 +348,14 @@ streaming from the separate service._
 Risk levels defined even though everything is `safe` here. _Acceptance: a
 multi-step plan visible in the logs; the itinerary assembled from tool results._
 
-**P2 — Persistence.** Postgres + Drizzle (D9). Tables for itineraries, items,
-bookings, conversations, messages — all with `tenant_id`, one hardcoded tenant.
-The state interface (D11) gets its Postgres implementation. Repository layer for
-future mutations. _Acceptance: state survives a restart; conversation persists._
+**P2 — Persistence + shared packages.** Introduce `packages/db` (Drizzle schema +
+typed queries, D9) and `packages/core` (the first domain use-cases, D14). Tables
+for itineraries, items, bookings, conversations, messages — all with `tenant_id`,
+one hardcoded tenant. The state interface (D11) gets its Postgres implementation.
+This is also where **Turborepo** earns its place and CI is set up: `db` adds a
+real build step (migration generation) and a cross-package task graph, so `turbo`
+wraps typecheck/build/test/generate with caching. _Acceptance: state survives a
+restart; a multi-turn conversation persists._
 
 **P3 — Auth + tenancy + write safety.** Sessions; `tenantId`/`permissions`
 derived from them (D10). Every query scoped. The graded write tools go live
@@ -339,13 +396,14 @@ Start (P0–P3):
 ```
 hono, ai, @ai-sdk/openai, zod        # agent core + LLM
 next, react, @ai-sdk/react           # web
-drizzle-orm, pg                      # persistence (P2)
+drizzle-orm, drizzle-kit, pg         # persistence, in packages/db (P2)
 pgsql-ast-parser                     # the read-only SQL tool guardrail (P1/P3)
 ```
 
-Added at their phase, not before: `bullmq` + `ioredis` (P4), an OTel/LangSmith
-SDK (P5), `@langchain/langgraph` (P7). Dev: `typescript`, `@types/*`,
-`prettier`. Every addition beyond this list is recorded here first.
+Added at their phase, not before: `turbo` (P2, task graph + caching once `db` has
+a build step), `bullmq` + `ioredis` (P4), an OTel/LangSmith SDK (P5),
+`@langchain/langgraph` (P7). Dev: `typescript`, `@types/*`, `prettier`. Every
+addition beyond this list is recorded here first.
 
 ---
 
@@ -359,9 +417,11 @@ enterprise arc coherent rather than decorative.
 
 **Negative / accepted.** The hand-rolled loop will be rewritten onto LangGraph
 at P7 — deliberate: we pay to build it twice in exchange for understanding what
-the framework does. Next.js demands ongoing discipline (D4) to keep agent logic
-out of it. The read-only SQL tool inherits the prior project's denylist, which
-is a mitigation, not a boundary — the read-only role is the real defense.
+the framework does. Next.js demands ongoing discipline (D4): its server may do
+data work, but _agent_ logic and business rules must stay in the packages, not
+leak into route handlers. The read-only SQL tool inherits the prior project's
+denylist, which is a mitigation, not a boundary — the read-only role is the real
+defense.
 
 **Non-goals (for now).** Real payment processing (bookings are mocked). A native
 mobile client. Fine-tuning. Cloud deployment — local/Docker until a phase needs

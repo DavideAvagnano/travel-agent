@@ -53,29 +53,38 @@ working branch will be `phase/p0-skeleton`.
 ## Toolchain (in place from P0)
 
 - **Bun**, not npm/node: `bun install`, `bun run <script>`, `bun test`.
-- **Monorepo** with Bun workspaces:
-  `apps/agent` (Hono + framework-agnostic core), `apps/web` (Next.js),
-  `packages/shared` (Zod contract).
+- **Monorepo** with Bun workspaces: `apps/agent` (Hono), `apps/web` (Next.js),
+  `packages/shared` (Zod contract). From P2: `packages/db` (Drizzle, server-only)
+  and `packages/core` (domain use-cases), plus Turborepo for the task graph.
 - Local infra via `docker compose up -d` — Postgres from P2, Redis from P4.
-- Env in `.env` (copy `.env.example`), validated at startup by config, fails
-  fast. Never commit `.env`.
+- Env: one `.env` in the repo **root** (copy `.env.example`), validated at
+  startup by config, fails fast. Never commit `.env`. The agent reads the root
+  `.env` via `--env-file=../../.env` in its scripts — Bun otherwise loads `.env`
+  from a workspace script's own cwd, not the repo root. No per-app `.env`, no
+  symlink.
 
 ## Conventions you must know
 
 These are the ADR's principles restated as working rules. Breaking one is a
 design error, not a style choice.
 
-- **The agent core is framework-agnostic** (P-2). The loop, the tools, and the
-  guardrails are pure TypeScript in `apps/agent` that does **not** import Hono,
-  Next, or LangGraph. The Hono layer is a thin HTTP shell (~30 lines). This is
-  what keeps the framework cheap to swap — do not let core logic leak into it.
-- **No agent logic in Next** (D4). `apps/web` is presentation + a thin BFF. The
-  agent lives in `apps/agent`. A route handler in Next that plans or books is a
-  bug.
-- **The database is owned by the server** (P-3). The browser never holds a
-  connection string and never speaks SQL. `apps/web` imports the **contract**
-  from `packages/shared`, never `drizzle`/`pg`. Credentials and guardrails live
-  only in `apps/agent`.
+- **Business logic lives in packages; apps are thin shells** (P-2, D14). The
+  agent loop, tools, guardrails, and (from P2) the domain use-cases are pure
+  TypeScript in `packages/core` / `packages/db` that imports **no** Hono, Next,
+  or LangGraph. The Hono layer, Next, and a future `apps/api` are thin shells
+  that call those packages. One implementation of a rule, reused everywhere — do
+  not let it leak into an app.
+- **No _agent_ logic in Next** (D4). Next must not reimplement the loop, tools,
+  or prompts — for those it calls `apps/agent` over HTTP. But Next's server side
+  (route handlers, server actions, RSC) **may** do plain data/business work via
+  `packages/core` / `packages/db`. The rule forbids duplicating the agent, not
+  giving Next a server.
+- **The database is server-side, never the browser** (P-3). The browser never
+  holds a connection string and never speaks SQL, and never imports
+  `drizzle`/`pg` — it uses the **contract** in `packages/shared` only. All DB
+  access goes through `packages/db`, imported by any server (the agent, Next's
+  server, a future API). One Postgres, one `packages/db`; not owned by a single
+  app (D9).
 - **Reads and writes have different safety models** (P-5). Reads may be
   model-shaped and validated (read-only role + AST check). Writes are **typed
   tools only** — the model never emits `INSERT`/`UPDATE`/`DELETE`. Risky writes
