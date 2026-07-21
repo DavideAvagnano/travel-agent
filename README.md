@@ -1,5 +1,8 @@
 # travel-agent
 
+[![CI](https://github.com/DavideAvagnano/travel-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/DavideAvagnano/travel-agent/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
 An AI travel concierge that plans trips and books them — built from a
 deliberately simple start toward an enterprise-grade system, adding each
 professional tool only when a real need forces it.
