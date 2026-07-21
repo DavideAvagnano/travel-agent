@@ -12,6 +12,9 @@ dist/
 out/
 *.tsbuildinfo
 
+# Turborepo cache
+.turbo/
+
 # Bun
 bun.lockb
 

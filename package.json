@@ -6,6 +6,7 @@
   "description": "An AI travel concierge that plans trips and books them — a TypeScript monorepo built to grow from a walking skeleton toward an enterprise-grade agent system.",
   "license": "MIT",
   "author": "Davide Avagnano",
+  "packageManager": "bun@1.2.15",
   "repository": {
     "type": "git",
     "url": "https://github.com/DavideAvagnano/travel-agent"
@@ -18,16 +19,19 @@
     "packages/*"
   ],
   "scripts": {
-    "typecheck": "bun run --filter '*' typecheck",
-    "test": "bun test",
-    "build": "bun run --filter web build",
+    "typecheck": "turbo run typecheck",
+    "test": "turbo run test",
+    "build": "turbo run build",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "dev:agent": "bun run --filter agent dev",
-    "dev:web": "bun run --filter web dev"
+    "dev:web": "bun run --filter web dev",
+    "db:generate": "turbo run db:generate",
+    "db:migrate": "bun run --filter @travel-agent/db db:migrate"
   },
   "devDependencies": {
     "prettier": "^3.4.2",
+    "turbo": "^2.10.5",
     "typescript": "^5.7.3"
   }
 }

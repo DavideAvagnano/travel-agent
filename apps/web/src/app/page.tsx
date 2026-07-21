@@ -1,17 +1,41 @@
 "use client";
 
-import { useState } from "react";
-import type { Message } from "@travel-agent/shared";
+import { useEffect, useState } from "react";
+import type { Conversation, Message } from "@travel-agent/shared";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { Send } from "lucide-react";
 
 const AGENT_URL = process.env.NEXT_PUBLIC_AGENT_URL ?? "http://localhost:8787";
+const CONVERSATION_ID_KEY = "travel-agent:conversationId";
 
 export default function Page() {
+  const [conversationId, setConversationId] = useState<string | undefined>();
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
+
+  // Rebuild state from the server on load (D11's trigger for P2: a refresh
+  // used to lose everything, because the client — not the server — was the
+  // only place holding history).
+  useEffect(() => {
+    const stored = localStorage.getItem(CONVERSATION_ID_KEY);
+    if (!stored) return;
+
+    fetch(`${AGENT_URL}/conversations/${stored}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: Conversation | null) => {
+        if (!data) {
+          localStorage.removeItem(CONVERSATION_ID_KEY);
+          return;
+        }
+        setConversationId(data.id);
+        setMessages(data.messages);
+      })
+      .catch(() => {
+        /* offline or agent down — start fresh rather than block the page */
+      });
+  }, []);
 
   // Append text to the last message when it is the assistant's (the one we are
   // streaming into). Reused by the token loop and the error path.
@@ -30,8 +54,12 @@ export default function Page() {
     const text = input.trim();
     if (!text || busy) return;
 
-    const outgoing: Message[] = [...messages, { role: "user", content: text }];
-    setMessages([...outgoing, { role: "assistant", content: "" }]);
+    const message: Message = { role: "user", content: text };
+    setMessages((prev) => [
+      ...prev,
+      message,
+      { role: "assistant", content: "" },
+    ]);
     setInput("");
     setBusy(true);
 
@@ -39,10 +67,16 @@ export default function Page() {
       const res = await fetch(`${AGENT_URL}/chat`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ messages: outgoing }),
+        body: JSON.stringify({ conversationId, message }),
       });
       if (!res.ok || !res.body) {
         throw new Error(`agent responded ${res.status}`);
+      }
+
+      const returnedId = res.headers.get("X-Conversation-Id");
+      if (returnedId && returnedId !== conversationId) {
+        setConversationId(returnedId);
+        localStorage.setItem(CONVERSATION_ID_KEY, returnedId);
       }
 
       // Read the plain text stream token by token.

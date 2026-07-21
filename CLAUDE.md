@@ -45,10 +45,9 @@ whole point.
 
 ## Current status
 
-**Design phase. ADR-001 is accepted. There is no code yet — P0 is next.**
-
-The repo currently holds the ADR, this contract, and the README. The first
-working branch will be `phase/p0-skeleton`.
+**P0 and P1 are merged to `main`. `phase/p2-persistence` (packages/db,
+packages/core, Postgres, Turborepo) is done and awaiting review before
+merging.**
 
 ## Toolchain (in place from P0)
 

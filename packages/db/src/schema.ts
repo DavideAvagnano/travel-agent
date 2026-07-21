@@ -1,0 +1,79 @@
+// Drizzle schema — the single source of truth for the domain tables. ADR D9.
+// Every table carries `tenant_id` from its first migration (P-6); one
+// hardcoded tenant until auth (P3) populates it from a real session.
+//
+// `bookings` has no reader/writer yet — `book`/`cancel` land at P3 — but the
+// ADR's P2 phase text names it explicitly alongside the other tables, so the
+// schema (not the write path) arrives now.
+
+import { pgTable, uuid, text, integer, timestamp } from "drizzle-orm/pg-core";
+
+export const conversations = pgTable("conversations", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  tenantId: text("tenant_id").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+});
+
+export type MessageRole = "user" | "assistant" | "system";
+
+export const messages = pgTable("messages", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  tenantId: text("tenant_id").notNull(),
+  conversationId: uuid("conversation_id")
+    .notNull()
+    .references(() => conversations.id),
+  role: text("role").notNull().$type<MessageRole>(),
+  content: text("content").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+});
+
+export const itineraries = pgTable("itineraries", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  tenantId: text("tenant_id").notNull(),
+  conversationId: uuid("conversation_id").references(() => conversations.id),
+  destination: text("destination").notNull(),
+  nights: integer("nights").notNull(),
+  total: integer("total").notNull(),
+  notes: text("notes"),
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+});
+
+export type ItineraryItemType = "flight" | "hotel";
+
+export const itineraryItems = pgTable("itinerary_items", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  tenantId: text("tenant_id").notNull(),
+  itineraryId: uuid("itinerary_id")
+    .notNull()
+    .references(() => itineraries.id),
+  type: text("type").notNull().$type<ItineraryItemType>(),
+  refId: text("ref_id").notNull(), // the mock search result id (e.g. "fl_2")
+  label: text("label").notNull(),
+  price: integer("price").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+});
+
+// No use-case reads or writes this yet (D8's `book`/`cancel` are P3) — see
+// the file header.
+export const bookings = pgTable("bookings", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  tenantId: text("tenant_id").notNull(),
+  itineraryItemId: uuid("itinerary_item_id")
+    .notNull()
+    .references(() => itineraryItems.id),
+  status: text("status").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+});
