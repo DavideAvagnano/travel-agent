@@ -437,3 +437,58 @@ service trivially allows.
   the AST SQL guardrail, fail-fast config, single-source domain definitions, and
   ground-truth-based testing. This project extends them from a read-only assistant
   to one that acts.
+
+---
+
+## 8. Parking lot — improvements identified, not scheduled
+
+Surface issues noticed during the P2 review, recorded here so they are not lost
+— but, per **P-1**, none of them are scheduled. Nothing here gets built until its
+own trigger fires; this section is memory, not a commitment. Each entry names
+the gap, why it waits, and the trigger that would activate it. Unlike §4, these
+are not bound to a phase number — most would land opportunistically alongside
+whichever phase happens to produce their trigger.
+
+### Web client (`apps/web`)
+
+- **Hand-rolled streaming parser.** `page.tsx` reads the `/chat` response with a
+  raw `ReadableStream` reader and accumulates text token by token. Fine while
+  the payload is plain text. _Trigger:_ messages need structure beyond plain
+  text (tool-call rendering, multi-part content), or the hand-rolled
+  reader/abort/retry logic becomes a source of bugs — adopt a maintained
+  streaming chat client (e.g. an AI SDK chat hook) instead of extending the
+  hand-rolled version.
+- **No server-state library.** Conversation restore-on-load is a raw
+  `useEffect` + `fetch`, with manual loading/error handling. _Trigger:_ a
+  second fetch appears, or caching/retry/invalidation semantics are needed —
+  adopt TanStack Query (or equivalent) for server state on the client, not just
+  this one-off.
+- **List rendering.** Messages are keyed by array index; state updates for
+  streamed tokens happen one `setState` per chunk. _Trigger:_ messages become
+  editable/reorderable (index keys break), or streaming render cost becomes
+  visible — give messages stable ids and batch/throttle token appends.
+- **Chat UI is hand-rolled markup.** Message bubbles, the scroll container,
+  and the input row are plain `div`s styled inline in `page.tsx`. _Trigger:_
+  the chat surface needs more than the current single-thread, text-only view
+  (auto-scroll-to-bottom, distinct message states, richer content) — evaluate
+  shadcn's chat-oriented building blocks (bubble, marker, message,
+  message-scroller) instead of extending the hand-rolled markup.
+
+### Agent service (`apps/agent`)
+
+- **Route handlers inline in `createServer()`.** Fine at three routes.
+  _Trigger:_ route count grows past a handful, or a handler stops fitting on
+  one screen — split into per-resource modules (`http/conversations.ts`,
+  `http/chat.ts`), keep `createServer` as a thin composition root.
+- **No request-size limits or usage caps.** Nothing bounds an oversized
+  message body or unbounded per-tenant/per-user request volume — real cost
+  exposure once the agent calls a paid model against uncontrolled input.
+  _Trigger:_ the agent is reachable by traffic beyond the developer's own
+  testing (naturally coincides with P3's tenancy/auth landing) — add
+  body-size limits and a usage/rate cap per tenant.
+- **Mid-stream disconnect isn't handled.** If the client drops the connection
+  during `/chat`, `runAgent` keeps running to completion: wasted model cost,
+  and the assistant's turn is still written to history even though nobody is
+  listening. _Trigger:_ arguably already in scope rather than a future one —
+  tie the stream to the request's `AbortSignal` so a dropped client stops the
+  loop and skips the `recordMessage` write.
