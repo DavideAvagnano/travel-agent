@@ -1,5 +1,14 @@
 {
   "$schema": "https://turbo.build/schema.json",
+  "globalPassThroughEnv": [
+    "DATABASE_URL",
+    "OPENAI_API_KEY",
+    "WEB_ORIGIN",
+    "MODEL",
+    "LOG_LEVEL",
+    "PORT",
+    "NEXT_PUBLIC_AGENT_URL"
+  ],
   "tasks": {
     "typecheck": {
       "dependsOn": ["^typecheck"]
