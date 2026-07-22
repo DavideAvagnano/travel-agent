@@ -1,7 +1,7 @@
 # CLAUDE.md — working contract for AI agents on this repo
 
 Read [`docs/ADR-001-travel-agent.md`](docs/ADR-001-travel-agent.md) **before
-touching any code**. It holds every design decision (D1–D13), the core
+touching any code**. It holds every design decision (D1–D14), the core
 principles (P-1…P-7), and the phased build plan (P0–P7). This file tells you
 _how to work_; the ADR tells you _what to build and why_. If the two ever
 disagree, the ADR wins and this file gets fixed.
@@ -35,8 +35,10 @@ whole point.
   passes and the work is reviewed, the branch merges to `main`. Never develop a
   phase directly on `main`.
 - **Verify before you claim.** `bun run typecheck` and `bun test` must pass after
-  every change (from the phase that introduces them). Never say something works
-  without having run it; show the command and its output.
+  every change (from the phase that introduces them). For anything user-facing,
+  also run the real app and confirm the change in the browser — tests alone do
+  not prove a UI works. Never say something works without having run it; show the
+  command and its output.
 - **Format before committing** (`bun run format`, from P0).
 - **Never commit before the owner has reviewed.** Do the work, show it — the
   command output and the diff — and stop; do not add the files to the staged changes area.
@@ -45,9 +47,9 @@ whole point.
 
 ## Current status
 
-**P0 and P1 are merged to `main`. `phase/p2-persistence` (packages/db,
-packages/core, Postgres, Turborepo) is done and awaiting review before
-merging.**
+Read it from git, not from here — branches, open PRs, and merge history are the
+source of truth. A status line maintained by hand only rots; this section stays
+a pointer on purpose.
 
 ## Toolchain (in place from P0)
 
@@ -67,12 +69,17 @@ merging.**
 These are the ADR's principles restated as working rules. Breaking one is a
 design error, not a style choice.
 
-- **Business logic lives in packages; apps are thin shells** (P-2, D14). The
-  agent loop, tools, guardrails, and (from P2) the domain use-cases are pure
-  TypeScript in `packages/core` / `packages/db` that imports **no** Hono, Next,
-  or LangGraph. The Hono layer, Next, and a future `apps/api` are thin shells
-  that call those packages. One implementation of a rule, reused everywhere — do
-  not let it leak into an app.
+- **Framework-agnostic core; apps are thin shells** (P-2, D14). Two rules that
+  are easy to conflate but are distinct. (1) _Framework-agnostic_ is the
+  invariant: the agent loop, tools, and guardrails import **no** Hono, Next, or
+  LangGraph — they are the agent service's own core, in `apps/agent/src/core`.
+  (2) _Shared packages_ hold only logic more than one server runs: the domain
+  use-cases in `packages/core` (over `packages/db`), consumed by the agent,
+  Next's server, and a future `apps/api`. The agent loop stays **private** to
+  `apps/agent` and moves to a package only when a second runner needs it (P4's
+  off-thread worker). The Hono layer, Next, and a future `apps/api` are thin
+  shells over these. One implementation of a rule, reused everywhere — never
+  duplicated into an app.
 - **No _agent_ logic in Next** (D4). Next must not reimplement the loop, tools,
   or prompts — for those it calls `apps/agent` over HTTP. But Next's server side
   (route handlers, server actions, RSC) **may** do plain data/business work via
@@ -101,8 +108,12 @@ design error, not a style choice.
 - **Config is validated at import time and fails fast** (D12).
 - **Structured logs from day one** (D13): JSON on stderr, so stdout stays a clean
   stream. A tracing/eval platform arrives at P5, not before.
-- **No new dependency** beyond the ADR §5 list without recording the decision in
-  the ADR first. Each phase's dependencies arrive at that phase, not earlier.
+- **Architecturally-significant dependencies are recorded in the ADR (§5)
+  first** — runtime, LLM SDK, persistence, orchestration, retrieval: the ones
+  that encode a design decision, arriving at the phase that needs them, not
+  earlier. Presentation/UI libraries in `apps/web` (component kit, styling,
+  client data-fetching) are implementation details of the web app — chosen
+  freely, not tracked in the ADR.
 - **Tests encode intent; ground truth is computed, not guessed** (P-7). Where a
   number or an effect matters, derive the expectation independently (from the
   DB, from the mock API). An assertion a wrong answer could also satisfy is not a

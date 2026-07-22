@@ -15,6 +15,20 @@ server-only packages (`packages/db`, `packages/core`) any server may consume —
 including Next's own server. The invariant that never moved: the browser never
 touches the database. Affected: P-2, P-3, D1, D4, D9, and D14 (new).
 
+**Revision 2026-07-22 — the turn is structured; three clarifications.** Reviewing
+the P1/P2 implementation surfaced that a conversation turn was persisted as flat
+text, dropping the tool calls and results — which breaks multi-turn context (a
+follow-up turn cannot see the previous turn's tool output) and leaves D8's
+confirmation flow with nothing to pause on. This revision makes the **structured
+turn** — an ordered list of parts — a first-class decision from P2 (D5, D11),
+separate from P4's resumable-run _machinery_. It also (a) refines P-2 to separate
+_framework-agnostic_ (the invariant) from _living in a shared package_ (only for
+logic more than one server runs) — the agent loop is `apps/agent`'s private core,
+not a package; (b) restates D4's "thin shell" as an enforceable constraint rather
+than a line count; (c) makes the LLM boundary injectable so the hand-rolled loop
+is testable (D3, D6); and (d) narrows §5 to architecturally-significant
+dependencies. Affected: P-2, D3, D4, D5, D6, D11, §5, §8.
+
 ---
 
 ## 1. Context and problem
@@ -57,14 +71,19 @@ regardless of how convenient it is.
 - **P-1 · Progressive complexity.** Start with a walking skeleton. Each phase
   adds exactly one capability, justified by a trigger the previous phase
   produced. No phase is built "to be ready for" a later one.
-- **P-2 · Business logic is framework-agnostic; services are thin shells.** The
-  agent loop, the tools, the guardrails, and (from P2) the domain use-cases are
-  pure TypeScript that imports no Hono, Next, or (later) LangGraph — it lives in
-  packages (`core`, `db`) any server can consume. The web framework, the agent's
+- **P-2 · Framework-agnostic core; services are thin shells.** Two rules that are
+  easy to conflate but are distinct. _Framework-agnostic_ is the invariant: the
+  agent loop, the tools, the guardrails, and the domain use-cases are pure
+  TypeScript that imports no Hono, Next, or (later) LangGraph. _Living in a shared
+  package_ is narrower — it applies only to logic more than one server runs: the
+  domain use-cases (from P2) live in `packages/core` (over `packages/db`) because
+  the agent, Next's server, and a future `apps/api` all call them. The agent loop
+  is not shared — only the agent service runs it — so it stays framework-agnostic
+  **but private**, in `apps/agent/src/core`; it moves to a package only when a
+  second runner needs it (P4's off-thread worker). The web framework, the agent's
   HTTP layer, and eventually the orchestration framework are thin shells at the
   edge. This keeps those choices cheap to reverse, and lets one implementation of
-  a rule serve the agent, Next's server, and a future API or mobile client — never
-  duplicated, never diverging.
+  a rule serve every consumer — never duplicated, never diverging.
 - **P-3 · The database is server-side, never the browser.** The browser never
   holds a connection string and never speaks SQL. All DB access goes through the
   shared `packages/db` layer, imported only by server-side code — the agent,
@@ -142,17 +161,23 @@ single source of truth, shared types win.
 All model contact goes through one module exposing `embed`, `structured` (typed
 output against a Zod schema), and `stream`. No other file imports the provider
 SDK or names a model. Swapping providers, or using different models per task, is
-a config change. This is proven practice carried over verbatim from the prior
-project.
+a config change. The boundary is also **injectable**: the agent loop can be
+handed a fake implementation, so its control flow is testable offline without a
+live model (D6, P-7). This is proven practice carried over verbatim from the
+prior project.
 
 ### D4 — Web framework: Hono for the agent, Next.js for the web, kept apart
 
 **`apps/agent` uses Hono.** It is built on web-standard `Request`/`Response`, so
 the AI SDK's streaming responses drop in with no glue — which matters because
 streaming model output is the service's whole job. Per P-2, the agent _core_
-(loop, tools, guardrails) does not import Hono; the Hono layer is ~30 lines that
-translate HTTP to core calls. Replacing it (e.g. with Fastify for its mature
-plugin ecosystem) is an afternoon.
+(loop, tools, guardrails) does not import Hono. The **constraint** on the HTTP
+layer is that it only translates HTTP to core calls — no orchestration, no
+persistence, no stream framing inside a handler; anything heavier belongs in the
+core. (A line count is a symptom, not the rule: a handler that has grown a
+persistence step or a token-framing state machine has already broken this, and
+the fix is to move that logic into the core, not to trim the handler.) Replacing
+Hono (e.g. with Fastify for its mature plugin ecosystem) is then an afternoon.
 
 **`apps/web` uses Next.js**, for its server side (route handlers, server actions,
 RSC) and portfolio value. The **standing constraint is precise**: no _agent_
@@ -165,9 +190,14 @@ forbids duplicating the agent, not giving Next a server.
 ### D5 — The client↔server contract: shared Zod schemas + the AI SDK stream
 
 Request/response payloads are Zod schemas in `packages/shared`: validated on the
-server, inferred as types on the client. Token streaming uses the AI SDK's
-streaming protocol — its client hooks consume a stream from any URL, including a
-separate Hono service (with CORS). This gives near-complete type safety without
+server, inferred as types on the client. A message is **structured**, not flat
+text: a turn is an ordered list of parts — `text`, `tool-call`, `tool-result` —
+and that one shape is what travels on the wire _and_ what is persisted (D11), so
+tool activity is representable, replayable on restore, and visible to the next
+turn. `/chat` accepts only a non-empty **user** turn; the server owns every
+assistant and tool part it appends. Token streaming uses the AI SDK's streaming
+protocol — its client hooks consume a stream from any URL, including a separate
+Hono service (with CORS). This gives near-complete type safety without
 tRPC, whose weak spot is exactly the streaming this product is built around.
 tRPC is deferred; adopt it only if a large non-streaming RPC surface appears.
 
@@ -192,6 +222,13 @@ true at P7 and not before. Building the loop by hand first is also what makes
 the eventual framework adoption defensible: we replace working machinery with a
 framework and demonstrate it does the same thing better, rather than starting
 inside an abstraction we cannot explain.
+
+Because the loop is hand-rolled and load-bearing, it must be **testable without a
+live model**: the LLM boundary (D3) is injected, so a fake model drives the loop
+and its sequencing, tool-error handling, and budget behaviour are checked as
+ground truth (P-7), not only in production. A tool failure — an unknown tool,
+invalid arguments, or a `run()` that throws — is surfaced uniformly as a
+`tool-result` carrying an error, never an aborted turn.
 
 The loop's step budget is the analogue of a retry cap: it bounds cost and stops
 runaway cycles.
@@ -263,13 +300,25 @@ session and are never influenced by anything the client sends. Access control is
 enforced by query scoping and GRANTs (P-4), so activating real identity changes
 _who fills the fields_, not the enforcement.
 
-### D11 — State: in-memory behind an interface, then persisted, then a run entity
+### D11 — State: a structured turn from P2; storage evolves behind a stable interface
 
-Conversation and run state sit behind an interface from P0 (in-memory `Map`),
-become Postgres-backed at P2, and are promoted to a first-class **persisted,
-resumable run** at P4 — which is precisely the concept LangGraph's checkpointing
-formalises at P7. The interface is stable across all three; only the
-implementation changes.
+Two axes the first draft conflated.
+
+**What a turn _is_ (the data model) is structured from P2.** A turn is an ordered
+list of parts — `text`, `tool-call`, `tool-result` (D5) — persisted as that
+shape, never flattened to text. This is not a P4 concern: a follow-up turn must
+see the previous turn's tool results ("plan an itinerary", then "book the second
+flight"), and D8's `confirm` tools must persist a pending call to pause on — both
+are P2/P3 correctness, and both are impossible if a turn is stored as prose.
+Flattening the turn to text was a first-draft mistake this revision corrects.
+
+**How state _lives_ (storage/runtime) evolves behind a stable interface.** The
+conversation store sits behind an interface from P0 (in-memory `Map`), becomes
+Postgres-backed at P2, and the run is promoted to a first-class **persisted,
+resumable** entity at P4 — precisely the concept LangGraph's checkpointing
+formalises at P7. Here the interface is stable and only the implementation
+changes; the structured-turn shape above is the same across all three, so the
+P4 run entity _extends_ the turn model, it does not replace it.
 
 ### D12 — Config: `.env` + Zod, validated at startup, fails fast
 
@@ -402,8 +451,15 @@ pgsql-ast-parser                     # the read-only SQL tool guardrail (P1/P3)
 
 Added at their phase, not before: `turbo` (P2, task graph + caching once `db` has
 a build step), `bullmq` + `ioredis` (P4), an OTel/LangSmith SDK (P5),
-`@langchain/langgraph` (P7). Dev: `typescript`, `@types/*`, `prettier`. Every
-addition beyond this list is recorded here first.
+`@langchain/langgraph` (P7). Dev: `typescript`, `@types/*`, `prettier`.
+
+This section tracks only **architecturally-significant** dependencies — the ones
+that encode a decision (runtime, LLM SDK, persistence, orchestration, retrieval)
+and that arrive at the phase that needs them. **Presentation and UI libraries in
+`apps/web` are out of scope here**: the component kit, styling, and client
+data-fetching are implementation details of the web app, chosen and changed
+freely without an ADR entry. A significant addition on the backend/architectural
+side is still recorded here first.
 
 ---
 
@@ -451,28 +507,22 @@ whichever phase happens to produce their trigger.
 
 ### Web client (`apps/web`)
 
-- **Hand-rolled streaming parser.** `page.tsx` reads the `/chat` response with a
-  raw `ReadableStream` reader and accumulates text token by token. Fine while
-  the payload is plain text. _Trigger:_ messages need structure beyond plain
-  text (tool-call rendering, multi-part content), or the hand-rolled
-  reader/abort/retry logic becomes a source of bugs — adopt a maintained
-  streaming chat client (e.g. an AI SDK chat hook) instead of extending the
-  hand-rolled version.
-- **No server-state library.** Conversation restore-on-load is a raw
-  `useEffect` + `fetch`, with manual loading/error handling. _Trigger:_ a
-  second fetch appears, or caching/retry/invalidation semantics are needed —
-  adopt TanStack Query (or equivalent) for server state on the client, not just
-  this one-off.
-- **List rendering.** Messages are keyed by array index; state updates for
-  streamed tokens happen one `setState` per chunk. _Trigger:_ messages become
-  editable/reorderable (index keys break), or streaming render cost becomes
-  visible — give messages stable ids and batch/throttle token appends.
-- **Chat UI is hand-rolled markup.** Message bubbles, the scroll container,
-  and the input row are plain `div`s styled inline in `page.tsx`. _Trigger:_
-  the chat surface needs more than the current single-thread, text-only view
-  (auto-scroll-to-bottom, distinct message states, richer content) — evaluate
-  shadcn's chat-oriented building blocks (bubble, marker, message,
-  message-scroller) instead of extending the hand-rolled markup.
+Most of this section fired during the `ft/enhancements` web work (2026-07) and is
+now **resolved** — kept here as history, not as TODO.
+
+- **Hand-rolled streaming parser.** _Resolved:_ the client uses the AI SDK's
+  `useChat` + `DefaultChatTransport` (`hooks/use-travel-chat.ts`), which consumes
+  the UI-message stream and owns abort/retry — no raw `ReadableStream` reader.
+- **No server-state library.** _Resolved:_ conversation restore-on-load runs
+  through TanStack Query (`@tanstack/react-query`), not a raw `useEffect` +
+  `fetch`.
+- **List rendering.** _Partly:_ messages render through shadcn's `MessageScroller`
+  with batched streaming. Truly stable wire ids are folded into the
+  structured-turn revision (D5/D11), so a restored turn keys on its real id
+  instead of an array index.
+- **Chat UI is hand-rolled markup.** _Resolved:_ the chat surface is built from
+  shadcn's Base-UI chat blocks (bubble, marker, message, message-scroller, empty,
+  input-group), not inline `div`s.
 
 ### Agent service (`apps/agent`)
 
