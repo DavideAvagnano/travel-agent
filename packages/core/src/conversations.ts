@@ -3,7 +3,7 @@
 // interface arrives directly with its real implementation — no throwaway
 // in-memory version to retrofit).
 
-import type { Message } from "@travel-agent/shared";
+import type { Message, MessagePart } from "@travel-agent/shared";
 import {
   insertConversation,
   findConversation,
@@ -22,7 +22,12 @@ export async function getConversation(
   const stored = await listMessages(tenantId, conversationId);
   return {
     id: conversationId,
-    history: stored.map((m) => ({ role: m.role, content: m.content })),
+    history: stored.map((m) => ({
+      id: m.id,
+      role: m.role,
+      parts: m.parts,
+      createdAt: m.createdAt.toISOString(),
+    })),
   };
 }
 
@@ -42,12 +47,12 @@ export async function getOrCreateConversation(
 export async function recordMessage(
   tenantId: string,
   conversationId: string,
-  message: Message,
+  message: { role: "user" | "assistant"; parts: MessagePart[] },
 ): Promise<void> {
   await insertMessage({
     tenantId,
     conversationId,
     role: message.role,
-    content: message.content,
+    parts: message.parts,
   });
 }

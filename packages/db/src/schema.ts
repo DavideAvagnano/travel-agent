@@ -6,7 +6,17 @@
 // ADR's P2 phase text names it explicitly alongside the other tables, so the
 // schema (not the write path) arrives now.
 
-import { pgTable, uuid, text, integer, timestamp } from "drizzle-orm/pg-core";
+import {
+  pgTable,
+  uuid,
+  text,
+  integer,
+  timestamp,
+  jsonb,
+  bigint,
+  index,
+} from "drizzle-orm/pg-core";
+import type { MessagePart } from "@travel-agent/shared";
 
 export const conversations = pgTable("conversations", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -19,20 +29,31 @@ export const conversations = pgTable("conversations", {
     .defaultNow(),
 });
 
-export type MessageRole = "user" | "assistant" | "system";
+export type MessageRole = "user" | "assistant";
 
-export const messages = pgTable("messages", {
-  id: uuid("id").primaryKey().defaultRandom(),
-  tenantId: text("tenant_id").notNull(),
-  conversationId: uuid("conversation_id")
-    .notNull()
-    .references(() => conversations.id),
-  role: text("role").notNull().$type<MessageRole>(),
-  content: text("content").notNull(),
-  createdAt: timestamp("created_at", { withTimezone: true })
-    .notNull()
-    .defaultNow(),
-});
+export const messages = pgTable(
+  "messages",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    tenantId: text("tenant_id").notNull(),
+    conversationId: uuid("conversation_id")
+      .notNull()
+      .references(() => conversations.id),
+    role: text("role").notNull().$type<MessageRole>(),
+    parts: jsonb("parts").notNull().$type<MessagePart[]>(),
+    seq: bigint("seq", { mode: "number" }).generatedAlwaysAsIdentity(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [
+    index("messages_tenant_conversation_seq_idx").on(
+      t.tenantId,
+      t.conversationId,
+      t.seq,
+    ),
+  ],
+);
 
 export const itineraries = pgTable("itineraries", {
   id: uuid("id").primaryKey().defaultRandom(),

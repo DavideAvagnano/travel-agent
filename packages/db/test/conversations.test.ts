@@ -3,6 +3,7 @@
 
 import { test, expect } from "bun:test";
 import { randomUUID } from "node:crypto";
+import type { MessagePart } from "@travel-agent/shared";
 import {
   insertConversation,
   findConversation,
@@ -12,6 +13,8 @@ import {
 
 const TENANT_A = `test-tenant-a-${randomUUID()}`;
 const TENANT_B = `test-tenant-b-${randomUUID()}`;
+
+const text = (t: string): MessagePart[] => [{ type: "text", text: t }];
 
 test("a created conversation is findable by the same tenant", async () => {
   const id = await insertConversation(TENANT_A);
@@ -31,18 +34,47 @@ test("messages are returned in insertion order", async () => {
     tenantId: TENANT_A,
     conversationId,
     role: "user",
-    content: "first",
+    parts: text("first"),
   });
   await insertMessage({
     tenantId: TENANT_A,
     conversationId,
     role: "assistant",
-    content: "second",
+    parts: text("second"),
   });
 
   const messages = await listMessages(TENANT_A, conversationId);
-  expect(messages.map((m) => m.content)).toEqual(["first", "second"]);
   expect(messages.map((m) => m.role)).toEqual(["user", "assistant"]);
+  expect(messages.map((m) => m.parts)).toEqual([text("first"), text("second")]);
+});
+
+test("a message round-trips its full parts (text + tool call/result)", async () => {
+  const conversationId = await insertConversation(TENANT_A);
+  const assistantParts: MessagePart[] = [
+    {
+      type: "tool-call",
+      toolCallId: "c1",
+      toolName: "search_flights",
+      input: { to: "LIS" },
+    },
+    {
+      type: "tool-result",
+      toolCallId: "c1",
+      toolName: "search_flights",
+      output: { flights: [{ id: "fl_1" }] },
+    },
+    { type: "text", text: "found one" },
+  ];
+  await insertMessage({
+    tenantId: TENANT_A,
+    conversationId,
+    role: "assistant",
+    parts: assistantParts,
+  });
+
+  const [stored] = await listMessages(TENANT_A, conversationId);
+  // The whole structured turn survives storage — not flattened to text (A1).
+  expect(stored?.parts).toEqual(assistantParts);
 });
 
 test("messages from another tenant's conversation are never returned", async () => {
@@ -51,7 +83,7 @@ test("messages from another tenant's conversation are never returned", async () 
     tenantId: TENANT_A,
     conversationId,
     role: "user",
-    content: "secret",
+    parts: text("secret"),
   });
 
   const messages = await listMessages(TENANT_B, conversationId);
