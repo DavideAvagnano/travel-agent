@@ -6,6 +6,7 @@
 
 import { createUIMessageStream, type UIMessageStreamWriter } from "ai";
 import type { MessagePart } from "@travel-agent/shared";
+import { assertNever } from "../assert.ts";
 
 const CUT_SHORT = "the reply was cut short — please try again";
 
@@ -18,22 +19,28 @@ export function toUIMessageStream(parts: AsyncIterable<MessagePart>) {
     execute: async ({ writer }) => {
       const text = textRun(writer);
       for await (const part of parts) {
-        if (part.type === "text") {
-          text.delta(part.text);
-        } else if (part.type === "tool-call") {
-          text.end();
-          writer.write({
-            type: "tool-input-available",
-            toolCallId: part.toolCallId,
-            toolName: part.toolName,
-            input: part.input,
-          });
-        } else {
-          writer.write({
-            type: "tool-output-available",
-            toolCallId: part.toolCallId,
-            output: part.output,
-          });
+        switch (part.type) {
+          case "text":
+            text.delta(part.text);
+            break;
+          case "tool-call":
+            text.end();
+            writer.write({
+              type: "tool-input-available",
+              toolCallId: part.toolCallId,
+              toolName: part.toolName,
+              input: part.input,
+            });
+            break;
+          case "tool-result":
+            writer.write({
+              type: "tool-output-available",
+              toolCallId: part.toolCallId,
+              output: part.output,
+            });
+            break;
+          default:
+            assertNever(part);
         }
       }
       text.end();

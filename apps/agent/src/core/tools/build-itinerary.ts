@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { saveItinerary, type NewItineraryItem } from "@travel-agent/core";
-import type { Tool } from "./types.ts";
+import { defineTool } from "./types.ts";
 import { FLIGHTS, HOTELS, lookup } from "./data.ts";
 
 const args = z.object({
@@ -15,7 +15,7 @@ const args = z.object({
 // earlier search results, and persists it — a real mutation through the
 // repository layer (packages/core → packages/db), as D8 requires of any
 // write tool.
-export const buildItinerary: Tool<z.infer<typeof args>> = {
+export const buildItinerary = defineTool({
   name: "build_itinerary",
   description:
     "Assemble an itinerary from previously found flight and hotel ids, " +
@@ -24,7 +24,7 @@ export const buildItinerary: Tool<z.infer<typeof args>> = {
   args,
   kind: "write",
   risk: "safe",
-  async run(input, ctx) {
+  run: async (input, ctx) => {
     const { found: flights, unknown: unknownFlightIds } = lookup(
       FLIGHTS,
       input.flightIds,
@@ -76,4 +76,4 @@ export const buildItinerary: Tool<z.infer<typeof args>> = {
         : {}),
     };
   },
-};
+});

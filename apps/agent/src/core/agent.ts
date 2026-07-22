@@ -20,6 +20,7 @@ import { TOOLS } from "./tools/index.ts";
 import type { AnyTool } from "./tools/types.ts";
 import type { AgentContext } from "./context.ts";
 import { log, errorMessage } from "../logger.ts";
+import { assertNever } from "../assert.ts";
 
 const SYSTEM =
   "You are a travel concierge. Use search_flights and search_hotels to find " +
@@ -55,22 +56,28 @@ export function toLlmHistory(messages: Message[]): LlmMessage[] {
       continue;
     }
     for (const part of m.parts) {
-      if (part.type === "text") {
-        if (part.text) out.push({ role: "assistant", content: part.text });
-      } else if (part.type === "tool-call") {
-        out.push({
-          role: "assistant",
-          toolCalls: [
-            { id: part.toolCallId, name: part.toolName, input: part.input },
-          ],
-        });
-      } else {
-        out.push({
-          role: "tool",
-          toolCallId: part.toolCallId,
-          toolName: part.toolName,
-          output: part.output,
-        });
+      switch (part.type) {
+        case "text":
+          if (part.text) out.push({ role: "assistant", content: part.text });
+          break;
+        case "tool-call":
+          out.push({
+            role: "assistant",
+            toolCalls: [
+              { id: part.toolCallId, name: part.toolName, input: part.input },
+            ],
+          });
+          break;
+        case "tool-result":
+          out.push({
+            role: "tool",
+            toolCallId: part.toolCallId,
+            toolName: part.toolName,
+            output: part.output,
+          });
+          break;
+        default:
+          assertNever(part);
       }
     }
   }

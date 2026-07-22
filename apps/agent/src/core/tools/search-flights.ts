@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { Tool } from "./types.ts";
+import { defineTool } from "./types.ts";
 import { FLIGHTS } from "./data.ts";
 
 const args = z.object({
@@ -8,7 +8,7 @@ const args = z.object({
   maxPrice: z.number().positive().optional(),
 });
 
-export const searchFlights: Tool<z.infer<typeof args>> = {
+export const searchFlights = defineTool({
   name: "search_flights",
   description:
     "Search mock flights to a destination. Optionally filter by origin city " +
@@ -16,7 +16,7 @@ export const searchFlights: Tool<z.infer<typeof args>> = {
   args,
   kind: "read",
   risk: "safe",
-  async run(input) {
+  run: async (input) => {
     const flights = FLIGHTS.filter(
       (f) =>
         f.destination.toLowerCase() === input.destination.toLowerCase() &&
@@ -26,4 +26,4 @@ export const searchFlights: Tool<z.infer<typeof args>> = {
     );
     return { flights };
   },
-};
+});

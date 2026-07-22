@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { Tool } from "./types.ts";
+import { defineTool } from "./types.ts";
 import { HOTELS } from "./data.ts";
 
 const args = z.object({
@@ -8,7 +8,7 @@ const args = z.object({
   minRating: z.number().min(0).max(5).optional(),
 });
 
-export const searchHotels: Tool<z.infer<typeof args>> = {
+export const searchHotels = defineTool({
   name: "search_hotels",
   description:
     "Search mock hotels in a city. Optionally filter by maximum price per " +
@@ -16,7 +16,7 @@ export const searchHotels: Tool<z.infer<typeof args>> = {
   args,
   kind: "read",
   risk: "safe",
-  async run(input) {
+  run: async (input) => {
     const hotels = HOTELS.filter(
       (h) =>
         h.city.toLowerCase() === input.city.toLowerCase() &&
@@ -26,4 +26,4 @@ export const searchHotels: Tool<z.infer<typeof args>> = {
     );
     return { hotels };
   },
-};
+});
