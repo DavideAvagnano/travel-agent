@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { saveItinerary, type NewItineraryItem } from "@travel-agent/core";
 import type { Tool } from "./types.ts";
-import { FLIGHTS, HOTELS } from "./data.ts";
+import { FLIGHTS, HOTELS, lookup } from "./data.ts";
 
 const args = z.object({
   destination: z.string().min(1),
@@ -25,20 +25,19 @@ export const buildItinerary: Tool<z.infer<typeof args>> = {
   kind: "write",
   risk: "safe",
   async run(input, ctx) {
-    const flights = FLIGHTS.filter((f) => input.flightIds.includes(f.id));
-    const hotels = HOTELS.filter((h) => input.hotelIds.includes(h.id));
+    const { found: flights, unknown: unknownFlightIds } = lookup(
+      FLIGHTS,
+      input.flightIds,
+    );
+    const { found: hotels, unknown: unknownHotelIds } = lookup(
+      HOTELS,
+      input.hotelIds,
+    );
 
     const flightTotal = flights.reduce((sum, f) => sum + f.price, 0);
     const hotelTotal = hotels.reduce(
       (sum, h) => sum + h.pricePerNight * input.nights,
       0,
-    );
-
-    const unknownFlightIds = input.flightIds.filter(
-      (id) => !flights.some((f) => f.id === id),
-    );
-    const unknownHotelIds = input.hotelIds.filter(
-      (id) => !hotels.some((h) => h.id === id),
     );
 
     const items: NewItineraryItem[] = [

@@ -13,7 +13,6 @@
 import { streamText, type ModelMessage, type ToolSet } from "ai";
 import { createOpenAI } from "@ai-sdk/openai";
 import type { z } from "zod";
-import type { Message } from "@travel-agent/shared";
 import { config } from "./config.ts";
 
 const provider = createOpenAI({ apiKey: config.openaiApiKey });
@@ -21,7 +20,7 @@ const provider = createOpenAI({ apiKey: config.openaiApiKey });
 export type LlmToolCall = { id: string; name: string; input: unknown };
 
 export type LlmMessage =
-  | Message
+  | { role: "user" | "assistant"; content: string }
   | { role: "assistant"; toolCalls: LlmToolCall[] }
   | { role: "tool"; toolCallId: string; toolName: string; output: unknown };
 
@@ -53,7 +52,7 @@ function toModelMessages(messages: LlmMessage[]): ModelMessage[] {
         })),
       };
     }
-    return m as Message;
+    return { role: m.role, content: m.content };
   });
 }
 
@@ -82,6 +81,7 @@ export function stream(opts: {
   messages: LlmMessage[];
   tools?: Record<string, LlmToolSpec>;
   model?: string;
+  abortSignal?: AbortSignal;
 }): {
   textStream: AsyncIterable<string>;
   toolCalls: Promise<LlmToolCall[]>;
@@ -91,8 +91,7 @@ export function stream(opts: {
     system: opts.system,
     messages: toModelMessages(opts.messages),
     tools: opts.tools ? toToolSet(opts.tools) : undefined,
-    // Without this the SDK prints the error to the console itself. We surface
-    // it through the stream instead (below), so suppress the default.
+    abortSignal: opts.abortSignal,
     onError: () => {},
   });
 
@@ -103,14 +102,18 @@ export function stream(opts: {
     }
   }
 
-  return {
-    textStream: textStream(),
-    toolCalls: result.toolCalls.then((calls) =>
-      calls.map((c) => ({
-        id: c.toolCallId,
-        name: c.toolName,
-        input: c.input,
-      })),
-    ),
-  };
+  const toolCalls = result.toolCalls.then((calls) =>
+    calls.map((c) => ({
+      id: c.toolCallId,
+      name: c.toolName,
+      input: c.input,
+    })),
+  );
+  // If the caller's `textStream` loop throws, it never reaches `await
+  // toolCalls`, leaving this promise to reject unobserved (an unhandled
+  // rejection). Mark it handled; a caller that does await still gets the
+  // rejection (A6).
+  toolCalls.catch(() => {});
+
+  return { textStream: textStream(), toolCalls };
 }

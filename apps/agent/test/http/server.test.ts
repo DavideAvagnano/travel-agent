@@ -30,7 +30,7 @@ test("POST /chat rejects a non-uuid conversation id", async () => {
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
       conversationId: "not-a-uuid",
-      message: { role: "user", content: "hi" },
+      message: { role: "user", text: "hi" },
     }),
   });
   expect(res.status).toBe(400);

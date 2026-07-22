@@ -104,3 +104,21 @@ export const HOTELS: Hotel[] = [
     rating: 4.1,
   },
 ];
+
+/** Resolve catalog ids to their records, reporting any that don't exist. One
+ * pass and one home for the "unknown id" contract, so a caller (build_itinerary)
+ * doesn't re-implement the filter-plus-scan over these arrays. */
+export function lookup<T extends { id: string }>(
+  catalog: T[],
+  ids: string[],
+): { found: T[]; unknown: string[] } {
+  const byId = new Map(catalog.map((item) => [item.id, item]));
+  const found: T[] = [];
+  const unknown: string[] = [];
+  for (const id of ids) {
+    const item = byId.get(id);
+    if (item) found.push(item);
+    else unknown.push(id);
+  }
+  return { found, unknown };
+}
