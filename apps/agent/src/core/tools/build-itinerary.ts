@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { formatEur } from "@travel-agent/shared";
 import { saveItinerary, type NewItineraryItem } from "@travel-agent/core";
 import { defineTool } from "./types.ts";
 import { FLIGHTS, HOTELS, lookup } from "./data.ts";
@@ -34,31 +35,35 @@ export const buildItinerary = defineTool({
       input.hotelIds,
     );
 
-    const flightTotal = flights.reduce((sum, f) => sum + f.price, 0);
-    const hotelTotal = hotels.reduce(
-      (sum, h) => sum + h.pricePerNight * input.nights,
+    // Integer cents throughout, so the total is exactly the sum of its parts
+    // (money.ts) — a plan whose line items don't add up to its own total is
+    // the one arithmetic error this tool must never make.
+    const flightTotalCents = flights.reduce((sum, f) => sum + f.priceCents, 0);
+    const hotelTotalCents = hotels.reduce(
+      (sum, h) => sum + h.pricePerNightCents * input.nights,
       0,
     );
+    const totalCents = flightTotalCents + hotelTotalCents;
 
     const items: NewItineraryItem[] = [
       ...flights.map((f) => ({
         type: "flight" as const,
         refId: f.id,
         label: `${f.airline}: ${f.origin} → ${f.destination}`,
-        price: f.price,
+        priceCents: f.priceCents,
       })),
       ...hotels.map((h) => ({
         type: "hotel" as const,
         refId: h.id,
         label: `${h.name} (${input.nights} nights)`,
-        price: h.pricePerNight * input.nights,
+        priceCents: h.pricePerNightCents * input.nights,
       })),
     ];
 
     const itineraryId = await saveItinerary(ctx.tenantId, ctx.conversationId, {
       destination: input.destination,
       nights: input.nights,
-      total: flightTotal + hotelTotal,
+      totalCents,
       notes: input.notes,
       items,
     });
@@ -69,7 +74,8 @@ export const buildItinerary = defineTool({
       nights: input.nights,
       flights,
       hotels,
-      total: flightTotal + hotelTotal,
+      totalCents,
+      total: formatEur(totalCents),
       notes: input.notes,
       ...(unknownFlightIds.length > 0 || unknownHotelIds.length > 0
         ? { unknownFlightIds, unknownHotelIds }

@@ -1,12 +1,15 @@
 // Seeded mock data, standing in for a flights/hotels API (ADR P1). Fixed and
 // small on purpose: tests compute ground truth from these exact arrays (P-7).
+//
+// Prices are integer euro cents, like every amount in the system — see
+// `packages/shared/src/money.ts` for why.
 
 export type Flight = {
   id: string;
   origin: string;
   destination: string;
   airline: string;
-  price: number;
+  priceCents: number;
   departDate: string;
   durationMinutes: number;
 };
@@ -15,7 +18,7 @@ export type Hotel = {
   id: string;
   city: string;
   name: string;
-  pricePerNight: number;
+  pricePerNightCents: number;
   rating: number;
 };
 
@@ -25,7 +28,7 @@ export const FLIGHTS: Flight[] = [
     origin: "London",
     destination: "Rome",
     airline: "AlitaLine",
-    price: 120,
+    priceCents: 12000,
     departDate: "2026-09-10",
     durationMinutes: 165,
   },
@@ -34,7 +37,7 @@ export const FLIGHTS: Flight[] = [
     origin: "London",
     destination: "Rome",
     airline: "SkyBudget",
-    price: 78,
+    priceCents: 7800,
     departDate: "2026-09-10",
     durationMinutes: 180,
   },
@@ -43,7 +46,7 @@ export const FLIGHTS: Flight[] = [
     origin: "New York",
     destination: "Rome",
     airline: "TransAtlantic",
-    price: 540,
+    priceCents: 54000,
     departDate: "2026-09-10",
     durationMinutes: 540,
   },
@@ -52,7 +55,7 @@ export const FLIGHTS: Flight[] = [
     origin: "London",
     destination: "Paris",
     airline: "SkyBudget",
-    price: 64,
+    priceCents: 6400,
     departDate: "2026-09-10",
     durationMinutes: 90,
   },
@@ -61,7 +64,7 @@ export const FLIGHTS: Flight[] = [
     origin: "London",
     destination: "Barcelona",
     airline: "AlitaLine",
-    price: 95,
+    priceCents: 9500,
     departDate: "2026-09-10",
     durationMinutes: 140,
   },
@@ -72,35 +75,35 @@ export const HOTELS: Hotel[] = [
     id: "ht_1",
     city: "Rome",
     name: "Hotel Trastevere",
-    pricePerNight: 90,
+    pricePerNightCents: 9000,
     rating: 4.2,
   },
   {
     id: "ht_2",
     city: "Rome",
     name: "Colosseo Inn",
-    pricePerNight: 60,
+    pricePerNightCents: 6000,
     rating: 3.8,
   },
   {
     id: "ht_3",
     city: "Rome",
     name: "Grand Palazzo",
-    pricePerNight: 220,
+    pricePerNightCents: 22000,
     rating: 4.8,
   },
   {
     id: "ht_4",
     city: "Paris",
     name: "Le Marais Suites",
-    pricePerNight: 140,
+    pricePerNightCents: 14000,
     rating: 4.3,
   },
   {
     id: "ht_5",
     city: "Barcelona",
     name: "Casa Gotico",
-    pricePerNight: 85,
+    pricePerNightCents: 8500,
     rating: 4.1,
   },
 ];

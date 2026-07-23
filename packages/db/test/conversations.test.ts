@@ -7,7 +7,7 @@ import type { MessagePart } from "@travel-agent/shared";
 import {
   insertConversation,
   findConversation,
-  insertMessage,
+  insertMessages,
   listMessages,
 } from "../src/conversations.ts";
 
@@ -30,17 +30,13 @@ test("a conversation is not findable by a different tenant (P-4 scoping)", async
 
 test("messages are returned in insertion order", async () => {
   const conversationId = await insertConversation(TENANT_A);
-  await insertMessage({
+  await insertMessages({
     tenantId: TENANT_A,
     conversationId,
-    role: "user",
-    parts: text("first"),
-  });
-  await insertMessage({
-    tenantId: TENANT_A,
-    conversationId,
-    role: "assistant",
-    parts: text("second"),
+    messages: [
+      { role: "user", parts: text("first") },
+      { role: "assistant", parts: text("second") },
+    ],
   });
 
   const messages = await listMessages(TENANT_A, conversationId);
@@ -65,11 +61,10 @@ test("a message round-trips its full parts (text + tool call/result)", async () 
     },
     { type: "text", text: "found one" },
   ];
-  await insertMessage({
+  await insertMessages({
     tenantId: TENANT_A,
     conversationId,
-    role: "assistant",
-    parts: assistantParts,
+    messages: [{ role: "assistant", parts: assistantParts }],
   });
 
   const [stored] = await listMessages(TENANT_A, conversationId);
@@ -79,11 +74,10 @@ test("a message round-trips its full parts (text + tool call/result)", async () 
 
 test("messages from another tenant's conversation are never returned", async () => {
   const conversationId = await insertConversation(TENANT_A);
-  await insertMessage({
+  await insertMessages({
     tenantId: TENANT_A,
     conversationId,
-    role: "user",
-    parts: text("secret"),
+    messages: [{ role: "user", parts: text("secret") }],
   });
 
   const messages = await listMessages(TENANT_B, conversationId);

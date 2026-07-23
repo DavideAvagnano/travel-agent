@@ -15,6 +15,13 @@
       "when": 1784739725850,
       "tag": "0001_redundant_valkyrie",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1784787658260,
+      "tag": "0002_groovy_genesis",
+      "breakpoints": true
     }
   ]
 }

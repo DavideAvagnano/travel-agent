@@ -10,14 +10,14 @@ export type NewItineraryItem = {
   type: ItineraryItemType;
   refId: string;
   label: string;
-  price: number;
+  priceCents: number;
 };
 
 export type StoredItinerary = {
   id: string;
   destination: string;
   nights: number;
-  total: number;
+  totalCents: number;
   notes: string | null;
   items: Array<NewItineraryItem & { id: string }>;
 };
@@ -27,7 +27,7 @@ export async function insertItinerary(input: {
   conversationId?: string;
   destination: string;
   nights: number;
-  total: number;
+  totalCents: number;
   notes?: string;
   items: NewItineraryItem[];
 }): Promise<string> {
@@ -39,7 +39,7 @@ export async function insertItinerary(input: {
         conversationId: input.conversationId,
         destination: input.destination,
         nights: input.nights,
-        total: input.total,
+        totalCents: input.totalCents,
         notes: input.notes,
       })
       .returning({ id: itineraries.id });
@@ -53,7 +53,7 @@ export async function insertItinerary(input: {
           type: item.type,
           refId: item.refId,
           label: item.label,
-          price: item.price,
+          priceCents: item.priceCents,
         })),
       );
     }
@@ -78,7 +78,7 @@ export async function findItinerary(
       type: itineraryItems.type,
       refId: itineraryItems.refId,
       label: itineraryItems.label,
-      price: itineraryItems.price,
+      priceCents: itineraryItems.priceCents,
     })
     .from(itineraryItems)
     .where(
@@ -92,7 +92,7 @@ export async function findItinerary(
     id: itinerary.id,
     destination: itinerary.destination,
     nights: itinerary.nights,
-    total: itinerary.total,
+    totalCents: itinerary.totalCents,
     notes: itinerary.notes,
     items,
   };

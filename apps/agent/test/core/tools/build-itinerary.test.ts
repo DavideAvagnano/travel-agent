@@ -5,6 +5,7 @@
 
 import { test, expect } from "bun:test";
 import { randomUUID } from "node:crypto";
+import { formatEur } from "@travel-agent/shared";
 import { getItinerary } from "@travel-agent/core";
 import { buildItinerary } from "../../../src/core/tools/build-itinerary.ts";
 import { FLIGHTS, HOTELS } from "../../../src/core/tools/data.ts";
@@ -19,10 +20,11 @@ const TEST_CONTEXT: AgentContext = {
 };
 
 test("computes the total from the chosen flight and hotel across the stay, and persists it", async () => {
-  const flight = FLIGHTS[1]!; // fl_2, London -> Rome, 78
-  const hotel = HOTELS[1]!; // ht_2, Colosseo Inn, 60/night
+  const flight = FLIGHTS[1]!; // fl_2, London -> Rome, €78.00
+  const hotel = HOTELS[1]!; // ht_2, Colosseo Inn, €60.00/night
   const nights = 3;
-  const expectedTotal = flight.price + hotel.pricePerNight * nights;
+  const expectedTotalCents =
+    flight.priceCents + hotel.pricePerNightCents * nights;
 
   const result = await buildItinerary.run(
     {
@@ -34,7 +36,9 @@ test("computes the total from the chosen flight and hotel across the stay, and p
     TEST_CONTEXT,
   );
 
-  expect(result.total).toBe(expectedTotal);
+  expect(result.totalCents).toBe(expectedTotalCents);
+  // The formatted total the model will quote must be the same amount.
+  expect(result.total).toBe(formatEur(expectedTotalCents));
   expect(result.flights).toEqual([flight]);
   expect(result.hotels).toEqual([hotel]);
 
@@ -42,20 +46,21 @@ test("computes the total from the chosen flight and hotel across the stay, and p
     TEST_CONTEXT.tenantId,
     result.itineraryId as string,
   );
-  expect(stored?.total).toBe(expectedTotal);
+  expect(stored?.totalCents).toBe(expectedTotalCents);
   expect(stored?.destination).toBe("Rome");
-  expect(stored?.items.map((i) => i.price).reduce((a, b) => a + b, 0)).toBe(
-    expectedTotal,
-  );
+  // The stored line items add up to the stored total, to the cent.
+  expect(
+    stored?.items.map((i) => i.priceCents).reduce((a, b) => a + b, 0),
+  ).toBe(expectedTotalCents);
 });
 
 test("sums multiple flights and hotels", async () => {
   const flights = [FLIGHTS[0]!, FLIGHTS[1]!];
   const hotels = [HOTELS[0]!, HOTELS[2]!];
   const nights = 2;
-  const expectedTotal =
-    flights.reduce((sum, f) => sum + f.price, 0) +
-    hotels.reduce((sum, h) => sum + h.pricePerNight * nights, 0);
+  const expectedTotalCents =
+    flights.reduce((sum, f) => sum + f.priceCents, 0) +
+    hotels.reduce((sum, h) => sum + h.pricePerNightCents * nights, 0);
 
   const result = await buildItinerary.run(
     {
@@ -67,7 +72,7 @@ test("sums multiple flights and hotels", async () => {
     TEST_CONTEXT,
   );
 
-  expect(result.total).toBe(expectedTotal);
+  expect(result.totalCents).toBe(expectedTotalCents);
 });
 
 test("flags ids that do not match any seeded flight or hotel", async () => {
@@ -81,7 +86,7 @@ test("flags ids that do not match any seeded flight or hotel", async () => {
     TEST_CONTEXT,
   );
 
-  expect(result.total).toBe(0);
+  expect(result.totalCents).toBe(0);
   expect(result.unknownFlightIds).toEqual(["fl_999"]);
 });
 
@@ -90,5 +95,5 @@ test("an empty selection totals zero", async () => {
     { destination: "Rome", nights: 3, flightIds: [], hotelIds: [] },
     TEST_CONTEXT,
   );
-  expect(result.total).toBe(0);
+  expect(result.totalCents).toBe(0);
 });

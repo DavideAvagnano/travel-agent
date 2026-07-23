@@ -4,19 +4,29 @@
 // used to hold inline (B1) — the route is now just translation.
 
 import type { Message, MessagePart } from "@travel-agent/shared";
-import { recordMessage } from "@travel-agent/core";
+import { recordTurn } from "@travel-agent/core";
 import { runAgent, coalesceTextParts, type AgentDeps } from "./agent.ts";
 import type { AgentContext } from "./context.ts";
 import { log, errorMessage } from "../logger.ts";
 
 /**
- * Records the user turn, streams the assistant's parts as they are produced,
- * and records the full assistant turn on normal completion. On failure the
- * assistant turn is left unpersisted — history never keeps a half-finished
- * reply — and the error propagates so the transport can surface it.
+ * Streams the assistant's parts as they are produced, and on normal completion
+ * writes the exchange — the user's message and the assistant's reply — as one
+ * atomic turn.
+ *
+ * Nothing is written before the reply is complete, on purpose. Persisting the
+ * user's message up front looks harmless but leaves an unanswered question in
+ * history whenever the turn does not finish (the client disconnects, the
+ * provider fails): the next request would replay that question to the model,
+ * and a client that retries would append it a second time. Either the whole
+ * exchange happened, or none of it did.
+ *
+ * P3 note: a `confirm` tool (D8) pauses *inside* a turn, which this model
+ * handles rather than fights — the paused turn is persisted as the unit it is,
+ * pending call included, and resuming appends to it.
  *
  * `history` is the prior conversation (already loaded and scoped by the
- * caller); `ctx.conversationId` is where both turns are written.
+ * caller); `ctx.conversationId` is where the turn is written.
  */
 export async function* handleChatTurn(
   ctx: AgentContext,
@@ -30,11 +40,6 @@ export async function* handleChatTurn(
 
   const started = performance.now();
   const userParts: MessagePart[] = [{ type: "text", text: userText }];
-  await recordMessage(ctx.tenantId, conversationId, {
-    role: "user",
-    parts: userParts,
-  });
-
   const userMessage: Message = {
     id: crypto.randomUUID(),
     role: "user",
@@ -77,10 +82,10 @@ export async function* handleChatTurn(
   // Persist the canonical turn (text runs coalesced), not the raw delta
   // stream — a restored turn must render as it did live.
   const stored = coalesceTextParts(parts);
-  await recordMessage(ctx.tenantId, conversationId, {
-    role: "assistant",
-    parts: stored,
-  });
+  await recordTurn(ctx.tenantId, conversationId, [
+    { role: "user", parts: userParts },
+    { role: "assistant", parts: stored },
+  ]);
   log("info", "chat.done", {
     conversationId,
     parts: stored.length,

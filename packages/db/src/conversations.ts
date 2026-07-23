@@ -38,14 +38,29 @@ export async function findConversation(
   return row;
 }
 
-export async function insertMessage(input: {
+/** Append messages to a conversation in one transaction — all of them land, or
+ * none do. Plural on purpose: a chat turn is a user message *and* the
+ * assistant's reply, and a half-written turn (a question with no answer, or an
+ * answer with no question) is not a state the history should ever hold. */
+export async function insertMessages(input: {
   tenantId: string;
   conversationId: string;
-  role: MessageRole;
-  parts: MessagePart[];
+  messages: Array<{ role: MessageRole; parts: MessagePart[] }>;
 }): Promise<void> {
+  if (input.messages.length === 0) return;
   await db.transaction(async (tx) => {
-    await tx.insert(messages).values(input);
+    // One statement per row rather than a single multi-row INSERT: `seq` is
+    // what `listMessages` orders by, and Postgres does not promise that a
+    // multi-row VALUES list consumes the identity sequence in list order.
+    // Two rows per turn — the cost of being certain is nothing.
+    for (const m of input.messages) {
+      await tx.insert(messages).values({
+        tenantId: input.tenantId,
+        conversationId: input.conversationId,
+        role: m.role,
+        parts: m.parts,
+      });
+    }
     // Scope the touch by tenant too (P-4): every write is tenant-bounded, even
     // when the conversation id alone would already be unique.
     await tx
