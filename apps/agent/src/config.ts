@@ -2,6 +2,7 @@
 // Parsed once; every other module imports the frozen `config`.
 
 import { z } from "zod";
+import { parseEnv } from "@travel-agent/shared";
 
 const DEFAULT_MODEL = "gpt-5.1";
 
@@ -16,18 +17,7 @@ const EnvSchema = z.object({
     .default("info"),
 });
 
-const parsed = EnvSchema.safeParse(process.env);
-
-if (!parsed.success) {
-  const lines = parsed.error.issues.map(
-    (i) => `  - ${i.path.join(".") || "(root)"}: ${i.message}`,
-  );
-  throw new Error(
-    `Invalid environment. Fix your .env (see .env.example):\n${lines.join("\n")}`,
-  );
-}
-
-const env = parsed.data;
+const env = parseEnv(EnvSchema);
 
 export const config = Object.freeze({
   openaiApiKey: env.OPENAI_API_KEY,

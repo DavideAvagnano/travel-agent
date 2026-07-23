@@ -4,18 +4,15 @@
 
 import { Hono } from "hono";
 import { cors } from "hono/cors";
-import { stream as honoStream } from "hono/streaming";
+import { createUIMessageStreamResponse } from "ai";
 import { z } from "zod";
 import { ChatRequestSchema, ConversationSchema } from "@travel-agent/shared";
-import {
-  getConversation,
-  getOrCreateConversation,
-  recordMessage,
-} from "@travel-agent/core";
-import { runAgent } from "../core/agent.ts";
+import { getConversation, getOrCreateConversation } from "@travel-agent/core";
+import { handleChatTurn } from "../core/turn.ts";
+import { toUIMessageStream } from "./ui-stream.ts";
 import { HARDCODED_TENANT_ID } from "../core/context.ts";
 import { config } from "../config.ts";
-import { log, errorMessage } from "../logger.ts";
+import { log } from "../logger.ts";
 
 const CONVERSATION_ID_HEADER = "X-Conversation-Id";
 
@@ -64,47 +61,19 @@ export function createServer() {
       tenantId,
       parsed.data.conversationId,
     );
-    await recordMessage(tenantId, conversationId, parsed.data.message);
-    const messages = [...history, parsed.data.message];
+    log("info", "chat.start", { conversationId, history: history.length });
 
-    c.header(CONVERSATION_ID_HEADER, conversationId);
-    log("info", "chat.start", { conversationId, messages: messages.length });
-    const started = performance.now();
+    const parts = handleChatTurn(
+      { tenantId, permissions: ["*"], conversationId },
+      history,
+      parsed.data.message.text,
+      undefined,
+      c.req.raw.signal,
+    );
 
-    // Still a plain text stream (unchanged from P0): the acceptance bar for
-    // P1/P2 is tool calls visible in the logs and state visible in Postgres,
-    // not structured parts in the client. That's a UI concern for whenever
-    // the client actually needs to render them — not yet.
-    return honoStream(c, async (s) => {
-      let text = "";
-      try {
-        for await (const chunk of runAgent(messages, {
-          tenantId,
-          permissions: ["*"],
-          conversationId,
-        })) {
-          text += chunk;
-          await s.write(chunk);
-        }
-        await recordMessage(tenantId, conversationId, {
-          role: "assistant",
-          content: text,
-        });
-        log("info", "chat.done", {
-          conversationId,
-          chars: text.length,
-          latency_ms: Math.round(performance.now() - started),
-        });
-      } catch (err) {
-        // Mid-stream failure: log it, tell the reader rather than hang, and
-        // leave the assistant's (incomplete) turn out of persisted history.
-        log("error", "chat.failed", {
-          conversationId,
-          error: errorMessage(err),
-          chars: text.length,
-        });
-        await s.write("\n[the reply was cut short — please try again]");
-      }
+    return createUIMessageStreamResponse({
+      stream: toUIMessageStream(parts),
+      headers: { [CONVERSATION_ID_HEADER]: conversationId },
     });
   });
 

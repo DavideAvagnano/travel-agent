@@ -22,3 +22,18 @@ export type Tool<Args = unknown> = {
 // is the deliberate escape from that mismatch, not an oversight — each tool
 // still validates its own args against its own schema before `run` executes.
 export type AnyTool = Tool<any>;
+
+// Define a tool with `run`'s args inferred straight from its Zod schema — no
+// need to repeat `Tool<z.infer<typeof args>>` at each definition, and no `any`
+// at the definition site. The cast bridges Zod's schema-type variance; the
+// call-site inference is the point.
+export function defineTool<A extends z.ZodType>(t: {
+  name: string;
+  description: string;
+  args: A;
+  kind: Tool["kind"];
+  risk: Tool["risk"];
+  run: (args: z.infer<A>, ctx: AgentContext) => Promise<ToolResult>;
+}): Tool<z.infer<A>> {
+  return t as Tool<z.infer<A>>;
+}

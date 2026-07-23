@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { saveItinerary, type NewItineraryItem } from "@travel-agent/core";
-import type { Tool } from "./types.ts";
-import { FLIGHTS, HOTELS } from "./data.ts";
+import { defineTool } from "./types.ts";
+import { FLIGHTS, HOTELS, lookup } from "./data.ts";
 
 const args = z.object({
   destination: z.string().min(1),
@@ -15,7 +15,7 @@ const args = z.object({
 // earlier search results, and persists it — a real mutation through the
 // repository layer (packages/core → packages/db), as D8 requires of any
 // write tool.
-export const buildItinerary: Tool<z.infer<typeof args>> = {
+export const buildItinerary = defineTool({
   name: "build_itinerary",
   description:
     "Assemble an itinerary from previously found flight and hotel ids, " +
@@ -24,21 +24,20 @@ export const buildItinerary: Tool<z.infer<typeof args>> = {
   args,
   kind: "write",
   risk: "safe",
-  async run(input, ctx) {
-    const flights = FLIGHTS.filter((f) => input.flightIds.includes(f.id));
-    const hotels = HOTELS.filter((h) => input.hotelIds.includes(h.id));
+  run: async (input, ctx) => {
+    const { found: flights, unknown: unknownFlightIds } = lookup(
+      FLIGHTS,
+      input.flightIds,
+    );
+    const { found: hotels, unknown: unknownHotelIds } = lookup(
+      HOTELS,
+      input.hotelIds,
+    );
 
     const flightTotal = flights.reduce((sum, f) => sum + f.price, 0);
     const hotelTotal = hotels.reduce(
       (sum, h) => sum + h.pricePerNight * input.nights,
       0,
-    );
-
-    const unknownFlightIds = input.flightIds.filter(
-      (id) => !flights.some((f) => f.id === id),
-    );
-    const unknownHotelIds = input.hotelIds.filter(
-      (id) => !hotels.some((h) => h.id === id),
     );
 
     const items: NewItineraryItem[] = [
@@ -77,4 +76,4 @@ export const buildItinerary: Tool<z.infer<typeof args>> = {
         : {}),
     };
   },
-};
+});

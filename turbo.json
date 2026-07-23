@@ -10,6 +10,10 @@
     "NEXT_PUBLIC_AGENT_URL"
   ],
   "tasks": {
+    "dev": {
+      "cache": false,
+      "persistent": true
+    },
     "typecheck": {
       "dependsOn": ["^typecheck"]
     },

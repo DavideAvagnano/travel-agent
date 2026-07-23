@@ -3,22 +3,14 @@
 // its own validation rather than trusting whatever app imports it.
 
 import { z } from "zod";
+import { parseEnv } from "@travel-agent/shared";
 
 const EnvSchema = z.object({
   DATABASE_URL: z.string().min(1),
 });
 
-const parsed = EnvSchema.safeParse(process.env);
-
-if (!parsed.success) {
-  const lines = parsed.error.issues.map(
-    (i) => `  - ${i.path.join(".") || "(root)"}: ${i.message}`,
-  );
-  throw new Error(
-    `Invalid environment. Fix your .env (see .env.example):\n${lines.join("\n")}`,
-  );
-}
+const env = parseEnv(EnvSchema);
 
 export const config = Object.freeze({
-  databaseUrl: parsed.data.DATABASE_URL,
+  databaseUrl: env.DATABASE_URL,
 });
