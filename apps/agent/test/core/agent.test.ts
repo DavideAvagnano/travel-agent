@@ -174,6 +174,57 @@ test("budget exhaustion ends with a final tools-withheld answer, not a stub", as
   expect(seen).toHaveLength(7); // 6 loop steps + 1 final answer
 });
 
+test("the live history matches the one rebuilt from what was stored", async () => {
+  // The invariant a reload must not break: the messages the loop feeds the
+  // model are the same ones `toLlmHistory` reconstructs from the persisted
+  // parts. Ground truth is not a hand-written expectation here — it is the
+  // stored turn itself, run back through the restore path (P-7).
+  const echo: AnyTool = {
+    name: "echo",
+    description: "echoes",
+    args: z.object({ q: z.string() }),
+    kind: "read",
+    risk: "safe",
+    run: async (args) => ({ echoed: (args as { q: string }).q }),
+  };
+
+  const user = userMessage("plan Rome");
+  const seen: LlmMessage[][] = [];
+  const streamed = await collect(
+    runAgent([user], ctx, {
+      // One step with a preamble *and* two calls at once — the two shapes that
+      // used to differ between the live loop and a restored turn.
+      stream: fakeModel(
+        [
+          {
+            text: "let me look",
+            calls: [
+              { id: "c1", name: "echo", input: { q: "a" } },
+              { id: "c2", name: "echo", input: { q: "b" } },
+            ],
+          },
+          {}, // no text, no calls: the turn ends here
+        ],
+        seen,
+      ),
+      tools: { echo },
+    }),
+  );
+
+  // What the second step received, versus what a reload would reconstruct
+  // from the turn as it was persisted.
+  const stored: Message = {
+    id: crypto.randomUUID(),
+    role: "assistant",
+    parts: coalesceTextParts(streamed),
+  };
+  expect(seen[1]).toEqual(toLlmHistory([user, stored]));
+
+  // And it is not vacuously true: the preamble and both tool results are in it.
+  expect(seen[1]).toContainEqual({ role: "assistant", content: "let me look" });
+  expect(seen[1]!.filter((m) => m.role === "tool")).toHaveLength(2);
+});
+
 test("coalesceTextParts merges delta runs but keeps runs split by a tool", () => {
   const streamed: MessagePart[] = [
     { type: "text", text: "search" },

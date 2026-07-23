@@ -13,9 +13,26 @@ export type AgentContext = {
   conversationId?: string;
 };
 
-export const HARDCODED_TENANT_ID = "default";
+const HARDCODED_TENANT_ID = "default";
+const HARDCODED_PERMISSIONS = ["*"];
 
-export const DEFAULT_CONTEXT: AgentContext = {
-  tenantId: HARDCODED_TENANT_ID,
-  permissions: ["*"],
-};
+/**
+ * The one place an `AgentContext` is built. It lives in the core, not in the
+ * HTTP shell, because at P3 this function body becomes the most
+ * security-sensitive code in the service: identity and tenant get derived
+ * server-side from an authenticated session, and **nothing the client sends
+ * may influence them** (D10, P-4). Keeping it here means P3 replaces one
+ * function instead of editing a route handler.
+ *
+ * `conversationId` is not an exception to that rule: it is already
+ * server-owned by the time it arrives — the caller resolved it against this
+ * tenant (`getOrCreateConversation`), so an id belonging to someone else was
+ * rejected before this point.
+ */
+export function buildContext(conversationId?: string): AgentContext {
+  return {
+    tenantId: HARDCODED_TENANT_ID,
+    permissions: [...HARDCODED_PERMISSIONS],
+    ...(conversationId ? { conversationId } : {}),
+  };
+}

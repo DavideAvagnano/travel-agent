@@ -7,7 +7,7 @@ import type { Message, MessagePart } from "@travel-agent/shared";
 import {
   insertConversation,
   findConversation,
-  insertMessage,
+  insertMessages,
   listMessages,
 } from "@travel-agent/db";
 
@@ -44,15 +44,17 @@ export async function getOrCreateConversation(
   return { id: await insertConversation(tenantId), history: [] };
 }
 
-export async function recordMessage(
+export type TurnMessage = { role: "user" | "assistant"; parts: MessagePart[] };
+
+/** Append a completed turn — the user's message and everything the assistant
+ * produced answering it — as one atomic unit. The caller hands over both
+ * together precisely so history can never hold a question whose answer was
+ * abandoned mid-flight (an abort, a provider failure), which would otherwise
+ * be replayed to the model as an unanswered turn on the next request. */
+export async function recordTurn(
   tenantId: string,
   conversationId: string,
-  message: { role: "user" | "assistant"; parts: MessagePart[] },
+  messages: TurnMessage[],
 ): Promise<void> {
-  await insertMessage({
-    tenantId,
-    conversationId,
-    role: message.role,
-    parts: message.parts,
-  });
+  await insertMessages({ tenantId, conversationId, messages });
 }

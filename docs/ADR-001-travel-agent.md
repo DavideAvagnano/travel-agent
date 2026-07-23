@@ -1,6 +1,6 @@
 # ADR-001 — A travel-planning agent, built to grow into an enterprise system
 
-Status: accepted · Supersedes: none · Date: 2026-07-20 · Revised: 2026-07-21
+Status: accepted · Supersedes: none · Date: 2026-07-20 · Revised: 2026-07-23
 
 This document records every design decision and the phased build plan. It is the
 single source of truth for _what to build and why_. The companion
@@ -28,6 +28,18 @@ not a package; (b) restates D4's "thin shell" as an enforceable constraint rathe
 than a line count; (c) makes the LLM boundary injectable so the hand-rolled loop
 is testable (D3, D6); and (d) narrows §5 to architecturally-significant
 dependencies. Affected: P-2, D3, D4, D5, D6, D11, §5, §8.
+
+**Revision 2026-07-23 — consolidation before P3.** A review of the merged P2 +
+enhancements work found three things worth settling before write safety lands,
+none of them a change of direction. (a) A turn is persisted **atomically** — the
+question and its answer, or neither (D11): writing the user's message up front
+left an unanswered turn in history whenever a turn did not finish, which the
+next request would replay and a retry would duplicate. (b) The history the loop
+feeds the model and the history reconstructed from storage are now **identical
+by construction** (D6) — they differed in two ways, so a conversation changed
+shape after a reload. (c) The unit of money is fixed **before** P3 stores
+amounts it must charge and audit exactly once (**D15**, new). Affected: D6, D11,
+D15 (new), §8.
 
 ---
 
@@ -233,6 +245,17 @@ invalid arguments, or a `run()` that throws — is surfaced uniformly as a
 The loop's step budget is the analogue of a retry cap: it bounds cost and stops
 runaway cycles.
 
+**One history, two ways of arriving at it.** The messages the loop feeds the
+model must be exactly what gets reconstructed from the stored parts (D11) on a
+later turn. This is an invariant, not an implementation detail: if the two
+diverge, a conversation changes shape the moment it is reloaded, and the model
+answers a subtly different question after a refresh than it would have before —
+the exact failure the structured turn was introduced to prevent. The loop is
+therefore written to match the restore path (its own streamed text is kept in
+history; tool calls are emitted one message at a time, because interleaved parts
+are the only order storage can preserve), and a test asserts the equality
+directly rather than against a hand-written expectation.
+
 ### D7 — Tools: typed, validated, risk-graded
 
 A tool is a named function with a Zod schema for its arguments and a declared
@@ -312,6 +335,15 @@ flight"), and D8's `confirm` tools must persist a pending call to pause on — b
 are P2/P3 correctness, and both are impossible if a turn is stored as prose.
 Flattening the turn to text was a first-draft mistake this revision corrects.
 
+**A turn is also persisted atomically**: the user's message and the assistant's
+reply are written together, or not at all. Persisting the question up front is
+the obvious implementation and the wrong one — every turn that fails to finish
+(a client disconnect, a provider error) leaves an unanswered question that the
+next request replays to the model, and that a retrying client appends a second
+time. The pause a `confirm` tool introduces at P3 (D8) is not an exception to
+this: a paused turn is persisted as the unit it is, pending call included, and
+resuming appends to it.
+
 **How state _lives_ (storage/runtime) evolves behind a stable interface.** The
 conversation store sits behind an interface from P0 (in-memory `Map`), becomes
 Postgres-backed at P2, and the run is promoted to a first-class **persisted,
@@ -355,6 +387,29 @@ client needs the API over the network; cheap then, because the logic is already
 in core. The distinction that makes this work: **`core` gives logic reuse, not a
 network API** — server actions cannot be called by a mobile app, so `apps/api`
 (not Next) is the eventual multi-client seam.
+
+### D15 — Money: one unit, integer minor units, named at every use site
+
+Every monetary amount in the system is an **integer number of euro cents**, and
+every field carrying one says so in its name (`priceCents`, `totalCents`,
+`total_cents`). There is no second unit anywhere: not in the seed data, not in a
+tool's arguments, not in a database column. Amounts are formatted for humans
+only at the edge (`formatEur` in `packages/shared`), and a tool that returns an
+amount to the model returns both — the cents to compute with, and the formatted
+string to quote — so the model never converts a price itself.
+
+**Why integers.** Floating-point cannot represent 0.1 exactly, so a total summed
+in euros drifts from its own line items. A plan whose items do not add up to its
+total is not a rounding curiosity; it is the kind of defect that reaches a user
+as a wrong number and is discovered in support, not in CI.
+
+**Why now, ahead of the phase that needs it.** This looks like a violation of
+P-1, and is deliberately not one: P-1 defers _machinery_, not _conventions_. P3
+is where a booking must charge exactly once under retry and where every mutation
+records its amount in an audit log (D8). Fixing the unit while the only stored
+amounts are seed-derived itineraries costs a rename and one migration; fixing it
+after there are payments and an immutable audit trail means reinterpreting
+records that are supposed to be the evidence of what happened.
 
 ---
 
@@ -530,15 +585,20 @@ now **resolved** — kept here as history, not as TODO.
   _Trigger:_ route count grows past a handful, or a handler stops fitting on
   one screen — split into per-resource modules (`http/conversations.ts`,
   `http/chat.ts`), keep `createServer` as a thin composition root.
+- **`build_itinerary` mutates without an idempotency key or an audit entry.**
+  D8 requires both of _every_ mutation, but the machinery arrives with the
+  first `confirm` write, so today two identical calls create two identical
+  itineraries. _Trigger:_ P3, when D8's audit table and idempotency keys are
+  designed — the open question there is whether they cover every mutation or
+  only the risky ones. They should cover every mutation: an audit log that
+  records some writes is not a record of what happened.
 - **No request-size limits or usage caps.** Nothing bounds an oversized
   message body or unbounded per-tenant/per-user request volume — real cost
   exposure once the agent calls a paid model against uncontrolled input.
   _Trigger:_ the agent is reachable by traffic beyond the developer's own
   testing (naturally coincides with P3's tenancy/auth landing) — add
   body-size limits and a usage/rate cap per tenant.
-- **Mid-stream disconnect isn't handled.** If the client drops the connection
-  during `/chat`, `runAgent` keeps running to completion: wasted model cost,
-  and the assistant's turn is still written to history even though nobody is
-  listening. _Trigger:_ arguably already in scope rather than a future one —
-  tie the stream to the request's `AbortSignal` so a dropped client stops the
-  loop and skips the `recordMessage` write.
+- **Mid-stream disconnect isn't handled.** _Resolved:_ `/chat` passes the
+  request's `AbortSignal` into the loop, which stops before spending another
+  model call, and the abandoned turn is not written to history at all (D11's
+  atomic turn). Kept here as history, not as TODO.

@@ -2,6 +2,9 @@
 // Every table carries `tenant_id` from its first migration (P-6); one
 // hardcoded tenant until auth (P3) populates it from a real session.
 //
+// Monetary columns are integer euro cents and say so in their name — one unit
+// for the whole system (packages/shared/src/money.ts).
+//
 // `bookings` has no reader/writer yet — `book`/`cancel` land at P3 — but the
 // ADR's P2 phase text names it explicitly alongside the other tables, so the
 // schema (not the write path) arrives now.
@@ -61,7 +64,7 @@ export const itineraries = pgTable("itineraries", {
   conversationId: uuid("conversation_id").references(() => conversations.id),
   destination: text("destination").notNull(),
   nights: integer("nights").notNull(),
-  total: integer("total").notNull(),
+  totalCents: integer("total_cents").notNull(),
   notes: text("notes"),
   createdAt: timestamp("created_at", { withTimezone: true })
     .notNull()
@@ -79,7 +82,7 @@ export const itineraryItems = pgTable("itinerary_items", {
   type: text("type").notNull().$type<ItineraryItemType>(),
   refId: text("ref_id").notNull(), // the mock search result id (e.g. "fl_2")
   label: text("label").notNull(),
-  price: integer("price").notNull(),
+  priceCents: integer("price_cents").notNull(),
   createdAt: timestamp("created_at", { withTimezone: true })
     .notNull()
     .defaultNow(),

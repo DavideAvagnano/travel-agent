@@ -10,7 +10,7 @@ import { ChatRequestSchema, ConversationSchema } from "@travel-agent/shared";
 import { getConversation, getOrCreateConversation } from "@travel-agent/core";
 import { handleChatTurn } from "../core/turn.ts";
 import { toUIMessageStream } from "./ui-stream.ts";
-import { HARDCODED_TENANT_ID } from "../core/context.ts";
+import { buildContext } from "../core/context.ts";
 import { config } from "../config.ts";
 import { log } from "../logger.ts";
 
@@ -38,7 +38,7 @@ export function createServer() {
     const id = z.uuid().safeParse(c.req.param("id"));
     if (!id.success) return c.json({ error: "invalid conversation id" }, 400);
 
-    const found = await getConversation(HARDCODED_TENANT_ID, id.data);
+    const found = await getConversation(buildContext().tenantId, id.data);
     if (!found) return c.json({ error: "conversation not found" }, 404);
     return c.json(
       ConversationSchema.parse({ id: found.id, messages: found.history }),
@@ -56,7 +56,7 @@ export function createServer() {
       );
     }
 
-    const tenantId = HARDCODED_TENANT_ID;
+    const { tenantId } = buildContext();
     const { id: conversationId, history } = await getOrCreateConversation(
       tenantId,
       parsed.data.conversationId,
@@ -64,7 +64,7 @@ export function createServer() {
     log("info", "chat.start", { conversationId, history: history.length });
 
     const parts = handleChatTurn(
-      { tenantId, permissions: ["*"], conversationId },
+      buildContext(conversationId),
       history,
       parsed.data.message.text,
       undefined,

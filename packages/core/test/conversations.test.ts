@@ -7,7 +7,7 @@ import type { MessagePart } from "@travel-agent/shared";
 import {
   getConversation,
   getOrCreateConversation,
-  recordMessage,
+  recordTurn,
 } from "../src/conversations.ts";
 
 const TENANT = `test-tenant-${randomUUID()}`;
@@ -19,9 +19,9 @@ test("getOrCreateConversation starts a new one when no id is given", async () =>
   expect(history).toEqual([]);
 });
 
-test("a recorded message shows up in the next getConversation call", async () => {
+test("a recorded turn shows up in the next getConversation call", async () => {
   const { id } = await getOrCreateConversation(TENANT);
-  await recordMessage(TENANT, id, { role: "user", parts: text("plan Rome") });
+  await recordTurn(TENANT, id, [{ role: "user", parts: text("plan Rome") }]);
 
   const found = await getConversation(TENANT, id);
   expect(found?.history).toHaveLength(1);
@@ -34,8 +34,10 @@ test("a recorded message shows up in the next getConversation call", async () =>
 
 test("getOrCreateConversation resumes an existing conversation's history", async () => {
   const { id } = await getOrCreateConversation(TENANT);
-  await recordMessage(TENANT, id, { role: "user", parts: text("hi") });
-  await recordMessage(TENANT, id, { role: "assistant", parts: text("hello!") });
+  await recordTurn(TENANT, id, [
+    { role: "user", parts: text("hi") },
+    { role: "assistant", parts: text("hello!") },
+  ]);
 
   const resumed = await getOrCreateConversation(TENANT, id);
   expect(resumed.id).toBe(id);

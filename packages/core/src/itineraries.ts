@@ -13,7 +13,7 @@ export type { NewItineraryItem } from "@travel-agent/db";
 export type ItineraryDraft = {
   destination: string;
   nights: number;
-  total: number;
+  totalCents: number;
   notes?: string;
   items: NewItineraryItem[];
 };

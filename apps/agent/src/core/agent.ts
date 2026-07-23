@@ -26,8 +26,11 @@ const SYSTEM =
   "You are a travel concierge. Use search_flights and search_hotels to find " +
   "real options before recommending anything — never invent prices or ids. " +
   "Once you have enough options, call build_itinerary with the flight/hotel " +
-  "ids you chose to compute a total, then present it to the user. You cannot " +
-  "yet book or cancel anything — say so if asked.";
+  "ids you chose to compute a total, then present it to the user. Every " +
+  "amount in a tool's arguments is in euro cents (€600 is 60000); when you " +
+  "quote a price to the user, use the formatted string the tool returned " +
+  "rather than converting it yourself. You cannot yet book or cancel " +
+  "anything — say so if asked.";
 
 // Bounds cost and stops runaway tool-call cycles (D6) — the loop's analogue
 // of a retry cap.
@@ -43,7 +46,12 @@ export type AgentDeps = {
 /** Rebuild the model's history from stored parts. An assistant turn's parts
  * (text, tool-call, tool-result) expand back into the LLM messages the loop
  * fed itself last time — this is what carries tool results into the next turn
- * instead of losing them to a flattened string. */
+ * instead of losing them to a flattened string.
+ *
+ * The invariant: what this produces from a stored turn is *exactly* what the
+ * loop had in `history` when it produced that turn. A conversation must not
+ * change shape just because it was reloaded, so the loop is written to match
+ * this function rather than the other way around (see the loop's comments). */
 export function toLlmHistory(messages: Message[]): LlmMessage[] {
   const out: LlmMessage[] = [];
   for (const m of messages) {
@@ -131,7 +139,16 @@ export async function* runAgent(
       abortSignal: signal,
     });
 
-    for await (const chunk of textStream) yield { type: "text", text: chunk };
+    // The step's text is streamed out *and* kept, because a step that also
+    // calls tools has more to say afterwards: without this the model would
+    // not see its own preamble on the next step, while a later turn restored
+    // from storage would (`toLlmHistory` reads it back) — the same
+    // conversation, shaped differently before and after a reload.
+    let stepText = "";
+    for await (const chunk of textStream) {
+      stepText += chunk;
+      yield { type: "text", text: chunk };
+    }
 
     const calls = await toolCalls;
     if (calls.length === 0) {
@@ -139,8 +156,15 @@ export async function* runAgent(
       return;
     }
 
-    history.push({ role: "assistant", toolCalls: calls });
+    if (stepText) history.push({ role: "assistant", content: stepText });
 
+    // One assistant message per call, each followed by its own result —
+    // deliberately *not* one batched message holding every call. The batched
+    // shape cannot survive a round trip through storage: the parts persist
+    // interleaved (call, result, call, result), which is the order the client
+    // renders, so `toLlmHistory` can only ever rebuild them one at a time.
+    // Emitting the same shape here makes the live history and the restored one
+    // identical by construction, which is what the test asserts.
     for (const call of calls) {
       yield {
         type: "tool-call",
@@ -149,6 +173,7 @@ export async function* runAgent(
         input: call.input,
       };
 
+      history.push({ role: "assistant", toolCalls: [call] });
       const output = await runToolCall(tools, call, ctx, step);
 
       history.push({
